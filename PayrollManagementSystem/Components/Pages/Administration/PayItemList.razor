@@ -1,0 +1,164 @@
+﻿@page "/settings/pay-items"
+@inject IPayItemService PayItemService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Pay Items - Payroll System</PageTitle>
+
+<PageHeader Title="Pay Items" Subtitle="Allowances, bonuses and deductions you can assign to employees.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Add pay item</MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="pa-4" Elevation="1">
+    <MudTable Items="_types" Loading="_loading" Hover="true" Striped="true">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Kind</MudTh>
+            <MudTh>Taxable</MudTh>
+            <MudTh>13th Month</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Name">@context.Name</MudTd>
+            <MudTd DataLabel="Kind">
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Color="@(context.Kind == PayItemKind.Earning ? Color.Success : Color.Warning)">
+                    @context.Kind
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Taxable">@(context.Kind == PayItemKind.Earning ? (context.IsTaxable ? "Yes" : "No") : "-")</MudTd>
+            <MudTd DataLabel="13th Month">@(context.Kind == PayItemKind.Earning ? (context.CountsToward13thMonth ? "Yes" : "No") : "-")</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Active" : "Inactive")
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Actions">
+                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                               Size="Size.Small"
+                               OnClick="@(() => EditAsync(context))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                               Size="Size.Small"
+                               Color="Color.Error"
+                               OnClick="@(() => DeleteAsync(context))" />
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <MudText>No pay items yet. Add one, for example "Transportation Allowance".</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<PayItemType> _types = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _types = await PayItemService.GetTypesAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load pay items: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task AddAsync() => OpenDialogAsync(new PayItemType(), "Add Pay Item");
+
+    private Task EditAsync(PayItemType type)
+    {
+        // Edit a copy so Cancel doesn't change the table row.
+        var copy = new PayItemType
+        {
+            Id = type.Id,
+            Name = type.Name,
+            Kind = type.Kind,
+            IsTaxable = type.IsTaxable,
+            CountsToward13thMonth = type.CountsToward13thMonth,
+            IsActive = type.IsActive
+        };
+        return OpenDialogAsync(copy, "Edit Pay Item");
+    }
+
+    private async Task OpenDialogAsync(PayItemType type, string title)
+    {
+        var parameters = new DialogParameters<PayItemTypeDialog>
+        {
+            { x => x.Definition, type }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<PayItemTypeDialog>(title, parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        var saved = (PayItemType)result.Data!;
+
+        try
+        {
+            string? error = await PayItemService.SaveTypeAsync(saved);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Pay item saved.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(PayItemType type)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Pay Item",
+            $"Delete \"{type.Name}\"?",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        bool deleted = await PayItemService.DeleteTypeAsync(type.Id);
+
+        if (deleted)
+            Snackbar.Add("Pay item deleted.", Severity.Success);
+        else
+            Snackbar.Add("Cannot delete: it is assigned to employees. Mark it inactive instead.", Severity.Warning);
+
+        await LoadAsync();
+    }
+}

@@ -1,0 +1,53 @@
+﻿@using Microsoft.AspNetCore.Http
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#4F46E5" />
+    <base href="/" />
+    <script src="js/theme-init.js"></script>
+    <link href="@Assets["_content/MudBlazor/MudBlazor.min.css"]" rel="stylesheet" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["security.css"]" />
+    <link rel="stylesheet" href="@Assets["extras.css"]" />
+    <link rel="stylesheet" href="@Assets["responsive.css"]" />
+    <link rel="stylesheet" href="@Assets["PayrollManagementSystem.styles.css"]" />
+    <ImportMap />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <HeadOutlet @rendermode="PageRenderMode" />
+</head>
+
+<body>
+    @if (PageRenderMode is not null)
+    {
+        <div id="app-loading" class="app-loading" role="status" aria-label="Loading">
+            <span class="app-spinner"></span>
+        </div>
+    }
+
+    <Routes @rendermode="PageRenderMode" />
+
+    <script src="_framework/blazor.web.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="js/payroll.js"></script>
+    <script src="js/security.js"></script>
+</body>
+
+</html>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    // No pre-rendering: page code runs once, and redirects never throw navigation exceptions.
+    private static readonly IComponentRenderMode AppRenderMode = new InteractiveServerRenderMode(prerender: false);
+
+    // Sign-in and error pages are plain server pages. Everything else is the interactive app.
+    private IComponentRenderMode? PageRenderMode =>
+        HttpContext.Request.Path.StartsWithSegments("/account")
+        || HttpContext.Request.Path.StartsWithSegments("/Error")
+            ? null
+            : AppRenderMode;
+}

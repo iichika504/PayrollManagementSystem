@@ -1,0 +1,91 @@
+﻿@page "/payslips/print/{RunId:int}"
+@inject IPayrollService PayrollService
+@inject IPayrollSettingsService SettingsService
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Print Payslips - Payroll System</PageTitle>
+
+<MudStack Row="true" Class="mb-4 no-print">
+    <MudButton Variant="Variant.Text"
+               StartIcon="@Icons.Material.Filled.ArrowBack"
+               Href="@($"/payroll/{RunId}")">
+        Back
+    </MudButton>
+
+    @if (IsIssued)
+    {
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Print"
+                   OnClick="PrintAsync">
+            Print all (@_payslips.Count)
+        </MudButton>
+    }
+</MudStack>
+
+@if (_loading)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (_run is null || _settings is null)
+{
+    <MudAlert Severity="Severity.Warning">Payroll run not found.</MudAlert>
+}
+else if (!IsIssued)
+{
+    <MudAlert Severity="Severity.Warning">
+        This payroll run is still a draft. Payslips are available after the run is finalized.
+    </MudAlert>
+}
+else
+{
+    @foreach (var payslip in _payslips)
+    {
+        <PayslipView @key="payslip.Id" Payslip="payslip" Run="_run!" Settings="_settings!" />
+    }
+}
+
+@code {
+    [Parameter]
+    public int RunId { get; set; }
+
+    private PayrollRun? _run;
+    private PayrollSettings? _settings;
+    private List<Payslip> _payslips = new();
+    private bool _loading = true;
+
+    private bool IsIssued => _run?.Status == PayrollStatus.Finalized;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _run = await PayrollService.GetRunAsync(RunId);
+            _settings = await SettingsService.GetAsync();
+
+            if (_run is not null)
+                _payslips = await PayrollService.GetPayslipsAsync(RunId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load payslips: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task PrintAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("window.print");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not open the print dialog: {ex.Message}", Severity.Error);
+        }
+    }
+}

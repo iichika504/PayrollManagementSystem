@@ -1,0 +1,720 @@
+﻿@page "/reports"
+@using PayrollManagementSystem.DTOs
+@using PayrollManagementSystem.Helpers
+@inject IReportService ReportService
+@inject IPayrollService PayrollService
+@inject IEmployeeService EmployeeService
+@inject IDepartmentService DepartmentService
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Reports - Payroll System</PageTitle>
+
+<div class="no-print">
+
+    <PageHeader Title="Reports" Subtitle="Built from finalized payroll runs, so they always match the payslips that were issued." />
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+        Reports are built from finalized payroll runs, so they always match the payslips that were issued.
+    </MudText>
+
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        @foreach (string category in Categories)
+        {
+            <MudText Typo="Typo.overline" Color="Color.Secondary">@category</MudText>
+            <MudStack Row="true" Style="flex-wrap: wrap;" Class="mb-3">
+                @foreach (ReportDefinition def in Definitions.Where(d => d.Category == category))
+                {
+                    @if (def.Href is not null)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@def.Icon"
+                                   Href="@def.Href">
+                            @def.Name
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="@(_selected == def ? Variant.Filled : Variant.Outlined)"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@def.Icon"
+                                   OnClick="@(() => SelectReport(def))">
+                            @def.Name
+                        </MudButton>
+                    }
+                }
+            </MudStack>
+        }
+    </MudPaper>
+
+    @if (_selected is not null)
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="1">
+            <MudText Typo="Typo.h6">@_selected.Name</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">@_selected.Description</MudText>
+
+            <MudGrid>
+                @if (_selected.UsesPeriod)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="int?"
+                                   @bind-Value="_filter.RunId"
+                                   Label="Payroll period"
+                                   Variant="Variant.Outlined"
+                                   Clearable="true">
+                            @foreach (PayrollRun run in _runs)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)run.Id)">@RunLabel(run)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudDatePicker @bind-Date="_filter.From"
+                                       Label="From (period end date)"
+                                       Variant="Variant.Outlined"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Disabled="@(_filter.RunId.HasValue)" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudDatePicker @bind-Date="_filter.To"
+                                       Label="To (period end date)"
+                                       Variant="Variant.Outlined"
+                                       Editable="true"
+                                       Clearable="true"
+                                       Disabled="@(_filter.RunId.HasValue)" />
+                    </MudItem>
+                }
+
+                @if (_selected.UsesEmployee)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="int?"
+                                   @bind-Value="_filter.EmployeeId"
+                                   Label="@(_selected.RequiresEmployee ? "Employee (required)" : "Employee")"
+                                   Variant="Variant.Outlined"
+                                   Clearable="true">
+                            @foreach (Employee employee in _employees)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)employee.Id)">@employee.Lastname, @employee.Firstname</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+
+                @if (_selected.UsesDepartment)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="string"
+                                   @bind-Value="_filter.Department"
+                                   Label="Department"
+                                   Variant="Variant.Outlined"
+                                   Clearable="true">
+                            @foreach (string name in _departmentNames)
+                            {
+                                <MudSelectItem T="string" Value="@name">@name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+
+                @if (_selected.UsesStatus)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="EmploymentStatusFilter"
+                                   @bind-Value="_filter.Status"
+                                   Label="Employment status"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem T="EmploymentStatusFilter" Value="EmploymentStatusFilter.All">All</MudSelectItem>
+                            <MudSelectItem T="EmploymentStatusFilter" Value="EmploymentStatusFilter.Active">Active</MudSelectItem>
+                            <MudSelectItem T="EmploymentStatusFilter" Value="EmploymentStatusFilter.Inactive">Inactive</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                }
+
+                @if (_selected.UsesPayment)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSelect T="PaymentStatusFilter"
+                                   @bind-Value="_filter.Payment"
+                                   Label="Payment status"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem T="PaymentStatusFilter" Value="PaymentStatusFilter.All">All</MudSelectItem>
+                            <MudSelectItem T="PaymentStatusFilter" Value="PaymentStatusFilter.Paid">Paid</MudSelectItem>
+                            <MudSelectItem T="PaymentStatusFilter" Value="PaymentStatusFilter.Unpaid">Unpaid</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                }
+
+                @if (_selected.UsesBasicToggle)
+                {
+                    <MudItem xs="12" sm="6" md="3">
+                        <MudSwitch @bind-Value="_filter.IncludeBasicPay"
+                                   Label="Include basic pay"
+                                   Color="Color.Primary" />
+                    </MudItem>
+                }
+            </MudGrid>
+
+            <MudStack Row="true" Class="mt-4" Style="flex-wrap: wrap;">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           OnClick="GenerateAsync"
+                           Disabled="_loading">
+                    Generate Report
+                </MudButton>
+
+                <MudButton Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="ResetFilters"
+                           Disabled="_loading">
+                    Reset Filters
+                </MudButton>
+
+                @if (CanExport)
+                {
+                    <MudSpacer />
+
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Material.Filled.Print"
+                               OnClick="RequestPrint">
+                        Print
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                               OnClick="@(() => ExportAsync("pdf"))">
+                        PDF
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Material.Filled.TableView"
+                               OnClick="@(() => ExportAsync("xlsx"))">
+                        Excel
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Material.Filled.Download"
+                               OnClick="@(() => ExportAsync("csv"))">
+                        CSV
+                    </MudButton>
+                }
+            </MudStack>
+        </MudPaper>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            Choose a report above. To view or print an individual payslip, open Payslips.
+        </MudAlert>
+    }
+
+    @if (_loading)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-4" />
+    }
+
+    @if (_result?.ValidationMessage is { } validationMessage)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">@validationMessage</MudAlert>
+    }
+
+</div>
+
+@if (_result is not null && _result.ValidationMessage is null)
+{
+    <div class="report-print">
+
+        <div class="mb-3">
+            @if (!string.IsNullOrWhiteSpace(_result.CompanyName))
+            {
+                <MudText Typo="Typo.subtitle2">@_result.CompanyName</MudText>
+            }
+            <MudText Typo="Typo.h5">@_result.Title</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@_result.Subtitle</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Generated @_result.GeneratedAt.ToString("MMM dd, yyyy h:mm tt")</MudText>
+        </div>
+
+        <MudGrid Class="mb-3">
+            @foreach (ReportKpi kpi in _result.Kpis)
+            {
+                <MudItem xs="12" sm="6" md="4" lg="3">
+                    <MudPaper Class="pa-3" Elevation="1">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@kpi.Label</MudText>
+                        <MudText Typo="Typo.h6">@kpi.Value</MudText>
+                        @if (!string.IsNullOrWhiteSpace(kpi.Caption))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@kpi.Caption</MudText>
+                        }
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+
+        <div class="no-print">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Style="flex-wrap: wrap;" Class="mb-2">
+                <MudTextField T="string"
+                              Value="_search"
+                              ValueChanged="OnSearchChanged"
+                              Placeholder="Search this report..."
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Search"
+                              Immediate="true"
+                              Style="max-width: 320px;" />
+
+                <MudSpacer />
+
+                <MudSelect T="int"
+                           Value="_pageSize"
+                           ValueChanged="OnPageSizeChanged"
+                           Label="Rows per page"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Style="max-width: 150px;">
+                    <MudSelectItem T="int" Value="10">10</MudSelectItem>
+                    <MudSelectItem T="int" Value="25">25</MudSelectItem>
+                    <MudSelectItem T="int" Value="50">50</MudSelectItem>
+                    <MudSelectItem T="int" Value="100">100</MudSelectItem>
+                </MudSelect>
+
+                <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft"
+                               Disabled="@(_page <= 1)"
+                               OnClick="PreviousPage" />
+                <MudText>Page @_page of @PageCount</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                               Disabled="@(_page >= PageCount)"
+                               OnClick="NextPage" />
+            </MudStack>
+
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-2">
+                Showing @ShownFrom to @ShownTo of @_view.Count of @_result.Rows.Count records.
+                Totals and exports always cover all @_result.Rows.Count records in the report.
+            </MudText>
+        </div>
+
+        <div class="report-table-wrap" style="overflow-x: auto;">
+            <MudSimpleTable Dense="true" Hover="true" Striped="true" Class="report-table">
+                <thead>
+                    <tr>
+                        @for (int i = 0; i < _result.Columns.Count; i++)
+                        {
+                            int index = i;
+                            ReportColumn column = _result.Columns[index];
+                            <th class="report-th"
+                                style="@AlignStyle(column)"
+                                @onclick="@(() => SortBy(index))">
+                                @(column.Header + SortMark(index))
+                            </th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (object?[] row in PageRows)
+                    {
+                        <tr>
+                            @for (int i = 0; i < row.Length; i++)
+                            {
+                                ReportColumn column = _result.Columns[i];
+                                <td style="@AlignStyle(column)">@ReportFormatter.Display(row[i], column.Type)</td>
+                            }
+                        </tr>
+                    }
+
+                    @if (_view.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="@Math.Max(1, _result.Columns.Count)">
+                                @(_result.Rows.Count == 0
+                                                        ? "No records match the selected filters."
+                                                        : "No rows match your search.")
+                    </td>
+                </tr>
+                                }
+                </tbody>
+                @if (_result.Totals is not null)
+                {
+                    <tfoot>
+                        <tr>
+                            @for (int i = 0; i < _result.Totals.Length; i++)
+                            {
+                                ReportColumn column = _result.Columns[i];
+                                <td style="@AlignStyle(column)">@ReportFormatter.Display(_result.Totals[i], column.Type)</td>
+                            }
+                        </tr>
+                    </tfoot>
+                }
+            </MudSimpleTable>
+        </div>
+
+        @foreach (string note in _result.Notes)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">• @note</MudText>
+        }
+
+    </div>
+}
+
+@code {
+    private sealed record ReportDefinition(
+        ReportType? Type,
+        string Name,
+        string Description,
+        string Icon,
+        string Category,
+        bool UsesPeriod = true,
+        bool UsesEmployee = true,
+        bool UsesDepartment = true,
+        bool UsesStatus = true,
+        bool RequiresEmployee = false,
+        bool RequiresPeriod = false,
+        bool UsesBasicToggle = false,
+        bool UsesPayment = true,
+        string? Href = null);
+
+    private static readonly string[] Categories =
+    {
+        "Payroll", "Earnings and deductions", "Employees", "Compliance", "Attendance"
+    };
+
+    private static readonly List<ReportDefinition> Definitions = new()
+    {
+        new(ReportType.PayrollSummary, "Payroll Summary",
+            "Totals per payroll run: earnings, deductions, net pay and employer cost.",
+            Icons.Material.Filled.Assessment, "Payroll"),
+
+        new(ReportType.PayrollRegister, "Payroll Register",
+            "Every employee's pay for the selected runs, with consolidated totals.",
+            Icons.Material.Filled.Payments, "Payroll"),
+
+        new(null, "Payslips",
+            "Open the Payslips page to view, print or save individual payslips.",
+            Icons.Material.Filled.Receipt, "Payroll", Href: "/payslips"),
+
+        new(ReportType.Deductions, "Deductions",
+            "Every deduction line by employee, with category totals.",
+            Icons.Material.Filled.MoneyOff, "Earnings and deductions"),
+
+        new(ReportType.Earnings, "Allowances and Earnings",
+            "Allowances, bonuses and other earnings paid to employees.",
+            Icons.Material.Filled.AttachMoney, "Earnings and deductions",
+            UsesBasicToggle: true),
+
+        new(ReportType.EmployeeHistory, "Employee Payroll History",
+            "One employee's pay across payroll periods, with period-over-period change.",
+            Icons.Material.Filled.History, "Employees",
+            UsesDepartment: false, UsesStatus: false, RequiresEmployee: true),
+
+        new(ReportType.DepartmentSummary, "Department Summary",
+            "Payroll cost by department, with each department's share of the total.",
+            Icons.Material.Filled.Business, "Employees",
+            UsesEmployee: false),
+
+        new(ReportType.GovernmentContributions, "Government Contributions and Tax",
+            "SSS, PhilHealth, Pag-IBIG and withholding tax, with employee and employer shares separated.",
+            Icons.Material.Filled.AccountBalance, "Compliance"),
+
+        new(ReportType.Attendance, "Attendance and Payroll",
+            "Attendance counts and hours for a period, with absence and late deductions when a payroll run is selected.",
+            Icons.Material.Filled.AccessTime, "Attendance",
+            RequiresPeriod: true, UsesPayment: false)
+    };
+
+    private List<PayrollRun> _runs = new();
+    private List<Employee> _employees = new();
+    private List<string> _departmentNames = new();
+
+    private ReportDefinition? _selected;
+    private ReportFilter _filter = new();
+    private ReportResult? _result;
+    private List<object?[]> _view = new();
+
+    private string _search = "";
+    private int? _sortIndex;
+    private bool _sortDescending;
+    private int _page = 1;
+    private int _pageSize = 25;
+
+    private bool _loading;
+    private bool _printing;
+    private bool _printRequested;
+
+    private bool CanExport => _result is { ValidationMessage: null } && _result.Rows.Count > 0;
+
+    private int PageCount => Math.Max(1, (int)Math.Ceiling(_view.Count / (double)_pageSize));
+
+    private int ShownFrom => _view.Count == 0 ? 0 : (_page - 1) * _pageSize + 1;
+    private int ShownTo => Math.Min(_page * _pageSize, _view.Count);
+
+    // While printing, every row is shown so the printout is complete.
+    private IEnumerable<object?[]> PageRows =>
+        _printing ? _view : _view.Skip((_page - 1) * _pageSize).Take(_pageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _runs = await PayrollService.GetFinalizedRunsAsync();
+            _employees = await EmployeeService.GetAllAsync();
+
+            var departments = await DepartmentService.GetAllAsync();
+            _departmentNames = departments.Select(d => d.Name).ToList();
+            _departmentNames.Add(ReportFilter.NoDepartment);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load report options: {ex.Message}", Severity.Error);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_printRequested)
+            return;
+
+        _printRequested = false;
+
+        try
+        {
+            await JS.InvokeVoidAsync("window.print");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not open the print dialog: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _printing = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SelectReport(ReportDefinition definition)
+    {
+        _selected = definition;
+        _filter = new ReportFilter();
+        ClearResult();
+    }
+
+    private void ResetFilters()
+    {
+        _filter = new ReportFilter();
+        ClearResult();
+    }
+
+    private void ClearResult()
+    {
+        _result = null;
+        _view = new List<object?[]>();
+        _search = "";
+        _sortIndex = null;
+        _sortDescending = false;
+        _page = 1;
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (_selected?.Type is not ReportType type)
+            return;
+
+        if (_selected.RequiresEmployee && _filter.EmployeeId is null)
+        {
+            Snackbar.Add("Select an employee first.", Severity.Warning);
+            return;
+        }
+
+        if (_selected.RequiresPeriod && _filter.RunId is null && (_filter.From is null || _filter.To is null))
+        {
+            Snackbar.Add("Choose a payroll period, or both a From and a To date.", Severity.Warning);
+            return;
+        }
+
+        if (_filter.RunId is null && _filter.From is DateTime from && _filter.To is DateTime to && to < from)
+        {
+            Snackbar.Add("The To date cannot be before the From date.", Severity.Warning);
+            return;
+        }
+
+        _loading = true;
+        ClearResult();
+
+        try
+        {
+            _result = await ReportService.GenerateAsync(type, _filter.Clone());
+            ApplyView();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not generate the report: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // ===== Search, sort and paging (screen only) =====
+
+    private void ApplyView()
+    {
+        if (_result is null)
+        {
+            _view = new List<object?[]>();
+            return;
+        }
+
+        IEnumerable<object?[]> rows = _result.Rows;
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            string term = _search.Trim();
+            rows = rows.Where(row => RowMatches(row, term));
+        }
+
+        if (_sortIndex is int index)
+        {
+            rows = _sortDescending
+                ? rows.OrderByDescending(row => row[index], CellComparer.Instance)
+                : rows.OrderBy(row => row[index], CellComparer.Instance);
+        }
+
+        _view = rows.ToList();
+
+        if (_page > PageCount)
+            _page = PageCount;
+    }
+
+    private bool RowMatches(object?[] row, string term)
+    {
+        for (int i = 0; i < row.Length; i++)
+        {
+            string text = ReportFormatter.Display(row[i], _result!.Columns[i].Type);
+            if (text.Contains(term, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private void OnSearchChanged(string value)
+    {
+        _search = value ?? "";
+        _page = 1;
+        ApplyView();
+    }
+
+    private void OnPageSizeChanged(int value)
+    {
+        _pageSize = value;
+        _page = 1;
+    }
+
+    private void SortBy(int index)
+    {
+        if (_sortIndex == index)
+        {
+            _sortDescending = !_sortDescending;
+        }
+        else
+        {
+            _sortIndex = index;
+            _sortDescending = false;
+        }
+
+        _page = 1;
+        ApplyView();
+    }
+
+    private string SortMark(int index) =>
+        _sortIndex == index ? (_sortDescending ? " ▼" : " ▲") : "";
+
+    private void PreviousPage()
+    {
+        if (_page > 1)
+            _page--;
+    }
+
+    private void NextPage()
+    {
+        if (_page < PageCount)
+            _page++;
+    }
+
+    private static string AlignStyle(ReportColumn column) =>
+        ReportFormatter.IsNumeric(column.Type) ? "text-align: right;" : "";
+
+    private static string RunLabel(PayrollRun run) =>
+        $"{run.PeriodStart:MMM dd} - {run.PeriodEnd:MMM dd, yyyy}";
+
+    // ===== Print and export =====
+
+    private void RequestPrint()
+    {
+        _printing = true;
+        _printRequested = true;
+    }
+
+    private async Task ExportAsync(string format)
+    {
+        if (_result is null || !CanExport)
+            return;
+
+        ReportResult snapshot = _result;
+
+        try
+        {
+            string baseName = FileBaseName(snapshot);
+            byte[] bytes;
+            string fileName;
+
+            switch (format)
+            {
+                case "pdf":
+                    bytes = await Task.Run(() => ReportExporter.ToPdf(snapshot));
+                    fileName = baseName + ".pdf";
+                    break;
+                case "xlsx":
+                    bytes = await Task.Run(() => ReportExporter.ToExcel(snapshot));
+                    fileName = baseName + ".xlsx";
+                    break;
+                default:
+                    bytes = ReportExporter.ToCsv(snapshot);
+                    fileName = baseName + ".csv";
+                    break;
+            }
+
+            using var stream = new MemoryStream(bytes);
+            using var reference = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("downloadFileFromStream", fileName, reference);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not export the report: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private static string FileBaseName(ReportResult result)
+    {
+        string name = new string(result.Title.Where(char.IsLetterOrDigit).ToArray());
+        return $"{name}_{DateTime.Now:yyyyMMdd_HHmm}";
+    }
+
+    // Sorts mixed cell values: numbers and dates compare naturally, text ignores case.
+    private sealed class CellComparer : IComparer<object?>
+    {
+        public static readonly CellComparer Instance = new();
+
+        public int Compare(object? x, object? y)
+        {
+            if (x is null && y is null) return 0;
+            if (x is null) return -1;
+            if (y is null) return 1;
+
+            if (x is IComparable comparable && x.GetType() == y.GetType() && x is not string)
+                return comparable.CompareTo(y);
+
+            return string.Compare(x.ToString(), y.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}

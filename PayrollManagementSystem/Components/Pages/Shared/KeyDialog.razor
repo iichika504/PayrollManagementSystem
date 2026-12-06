@@ -1,0 +1,52 @@
+﻿@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudAlert Severity="Severity.Warning" Class="mb-3">
+            This key is shown only once. Hand it to the person now. It cannot be displayed again,
+            but you can issue a new one.
+        </MudAlert>
+
+        <div class="key-field"><span>Name</span><strong>@Result.DisplayName</strong></div>
+        <div class="key-field"><span>Username</span><strong>@Result.Username</strong></div>
+
+        <div class="key-box">@Result.Key</div>
+
+        <div class="hint">
+            @(Result.Purpose == KeyPurpose.Activation ? "Activation key" : "Password reset key").
+            Single use. Valid until @Result.ExpiresAt.ToLocalTime().ToString("MMM dd, yyyy h:mm tt").
+        </div>
+        <div class="hint">
+            The person opens <b>/account/activate</b> in the browser, enters their username and this key,
+            then chooses a password.
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CopyAsync" StartIcon="@Icons.Material.Filled.ContentCopy">Copy key</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Done">Done</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public KeyIssueResult Result { get; set; } = default!;
+
+    private async Task CopyAsync()
+    {
+        try
+        {
+            bool copied = await JS.InvokeAsync<bool>("payrollSecurity.copy", Result.Key);
+            Snackbar.Add(copied ? "Key copied." : "Could not copy. Select the key and copy it by hand.", copied ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception)
+        {
+            Snackbar.Add("Could not copy. Select the key and copy it by hand.", Severity.Warning);
+        }
+    }
+
+    private void Done() => MudDialog.Close();
+}

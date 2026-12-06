@@ -1,0 +1,127 @@
+﻿@page "/admin/access"
+@inject IPermissionService PermissionSvc
+@inject IAccessAdminService AccessAdmin
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Access control - Payroll System</PageTitle>
+
+<PageHeader Title="Access control" Subtitle="Turn features on or off for everyone, and choose what each account type can do. Changes apply immediately and are recorded in the audit log.">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="ResetAsync">
+            Reset to defaults
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudAlert Severity="Severity.Info" Class="mb-3">
+    You always have full access. System administration permissions can never be given to other account types.
+    Features marked "Not built yet" are reserved and appear here so they can be switched on when they exist.
+</MudAlert>
+
+@foreach (FeatureInfo feature in PermissionCatalog.Features)
+{
+    List<PermissionInfo> permissions = PermissionCatalog.All.Where(p => p.Feature == feature.Key).ToList();
+
+    <MudPaper Class="app-card pa-4 mb-3" Elevation="0">
+
+        <div class="matrix-head">
+            <div>
+                <div class="section-title">@feature.Name</div>
+                <div class="hint">@feature.Description</div>
+            </div>
+
+            @if (!feature.Built)
+            {
+                <span class="status-pill off">Not built yet</span>
+            }
+            else if (!feature.Toggleable)
+            {
+                <span class="status-pill info">Always on</span>
+            }
+            else
+            {
+                <MudSwitch T="bool"
+                           Value="@PermissionSvc.IsFeatureEnabled(feature.Key)"
+                           ValueChanged="@(on => SetFeatureAsync(feature.Key, on))"
+                           Label="@(PermissionSvc.IsFeatureEnabled(feature.Key) ? "On" : "Off")"
+                           Color="Color.Success" />
+            }
+        </div>
+
+        <div class="table-scroll">
+            <table class="matrix">
+                <thead>
+                    <tr>
+                        <th>Permission</th>
+                        <th>HR / Payroll</th>
+                        <th>Supervisor</th>
+                        <th>Employee</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (PermissionInfo permission in permissions)
+                    {
+                        <tr>
+                            <td>
+                                <div class="person-name">@permission.Label</div>
+                                <div class="person-sub">@permission.Description</div>
+                            </td>
+
+                            @if (permission.SuperAdminOnly)
+                            {
+                                <td colspan="3" class="matrix-note">Super Administrator only</td>
+                            }
+                            else if (!permission.Built)
+                            {
+                                <td colspan="3" class="matrix-note">Not built yet</td>
+                            }
+                            else
+                            {
+                                @foreach (AppRole role in EditableRoles)
+                                {
+                                    <td>
+                                        <MudSwitch T="bool"
+                                                   Value="@PermissionSvc.GrantValue(role, permission.Key)"
+                                                   ValueChanged="@(on => SetGrantAsync(role, permission.Key, on))"
+                                                   Color="Color.Primary" />
+                                    </td>
+                                }
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+    </MudPaper>
+}
+
+@code {
+    private static readonly AppRole[] EditableRoles = { AppRole.HrAdmin, AppRole.Supervisor, AppRole.Employee };
+
+    private async Task SetFeatureAsync(string key, bool enabled) =>
+        await Apply(await AccessAdmin.SetFeatureAsync(key, enabled));
+
+    private async Task SetGrantAsync(AppRole role, string permission, bool granted) =>
+        await Apply(await AccessAdmin.SetGrantAsync(role, permission, granted));
+
+    private async Task ResetAsync()
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Reset to defaults",
+            "Reset every feature switch and permission to the standard settings?",
+            yesText: "Reset", cancelText: "Cancel");
+
+        if (confirmed == true)
+            await Apply(await AccessAdmin.ResetDefaultsAsync());
+    }
+
+    private Task Apply(string? error)
+    {
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+
+        return Task.CompletedTask;
+    }
+}

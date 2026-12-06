@@ -1,0 +1,90 @@
+﻿@using PayrollManagementSystem.Helpers
+@inject IPayrollService PayrollService
+@inject IPayrollSettingsService SettingsService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+            Pay frequency: <b>@_frequency</b>. Change it in Payroll Settings.
+        </MudText>
+
+        <MudDatePicker @bind-Date="_periodDate"
+                       Label="@(_frequency == PayFrequency.Weekly ? "First day of the week" : "Any date inside the pay period")"
+                       Variant="Variant.Outlined"
+                       Editable="true"
+                       Class="mb-3" />
+
+        <MudText Class="mb-3">Period: <b>@PeriodText</b></MudText>
+
+        <MudDatePicker @bind-Date="_payDate"
+                       Label="Pay date"
+                       Variant="Variant.Outlined"
+                       Editable="true" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   OnClick="CreateAsync"
+                   Disabled="_saving">
+            Create and Compute
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private PayFrequency _frequency = PayFrequency.SemiMonthly;
+    private DateTime? _periodDate = DateTime.Today;
+    private DateTime? _payDate = DateTime.Today;
+    private bool _saving;
+
+    private string PeriodText
+    {
+        get
+        {
+            PayPeriod p = PayPeriodHelper.GetPeriod(_frequency, _periodDate ?? DateTime.Today);
+            return $"{p.Start:MMM dd, yyyy} to {p.End:MMM dd, yyyy}";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await SettingsService.GetAsync();
+        _frequency = settings.PayFrequency;
+        _payDate = PayPeriodHelper.GetPeriod(_frequency, DateTime.Today).End;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task CreateAsync()
+    {
+        _saving = true;
+
+        try
+        {
+            string? error = await PayrollService.CreateRunAsync(
+                _periodDate ?? DateTime.Today,
+                _payDate ?? DateTime.Today);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not create payroll: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

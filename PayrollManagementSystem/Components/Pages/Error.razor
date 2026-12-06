@@ -1,0 +1,25 @@
+﻿@page "/Error"
+@layout AccountLayout
+@using System.Diagnostics
+@using Microsoft.AspNetCore.Http
+
+<PageTitle>Error</PageTitle>
+
+<div class="auth-brand">
+    <div class="auth-company">Something went wrong</div>
+    <div class="auth-sub">The request could not be completed.</div>
+</div>
+
+@if (!string.IsNullOrEmpty(RequestId))
+{
+    <p class="auth-help">If this keeps happening, tell the administrator this request ID: <code>@RequestId</code></p>
+}
+
+<a class="auth-button as-link" href="/">Back to the app</a>
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId => Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

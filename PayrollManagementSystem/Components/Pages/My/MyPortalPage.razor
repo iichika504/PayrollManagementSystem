@@ -1,0 +1,460 @@
+﻿@page "/my"
+@using PayrollManagementSystem.Components.Pages.Payslips
+@inject IMyPortalService Portal
+@inject IPayrollSettingsService SettingsService
+@inject UserSession Session
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>My portal - Payroll System</PageTitle>
+
+<PageHeader Title="My portal" Subtitle="Your own profile, payslips, salary and attendance." />
+
+@if (_profile is null && !_loading)
+{
+    <MudAlert Severity="Severity.Info">
+        Your account is not linked to an employee record, so there is nothing to show here. Please contact HR.
+    </MudAlert>
+}
+else
+{
+    <div class="pill-tabs mb-3 no-print">
+        <button type="button" class="@TabClass("profile")" @onclick="@(() => SetTab("profile"))">Profile</button>
+        @if (Session.Can(Permissions.MyPayslips))
+        {
+            <button type="button" class="@TabClass("payslips")" @onclick="@(() => SetTab("payslips"))">Payslips</button>
+        }
+        @if (Session.Can(Permissions.MySalary))
+        {
+            <button type="button" class="@TabClass("salary")" @onclick="@(() => SetTab("salary"))">Salary</button>
+        }
+        @if (Session.Can(Permissions.MyAttendance))
+        {
+            <button type="button" class="@TabClass("attendance")" @onclick="@(() => SetTab("attendance"))">Attendance</button>
+        }
+    </div>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+    }
+    else if (_tab == "profile" && _profile is not null)
+    {
+        <MudGrid Spacing="3">
+            <MudItem xs="12" md="6">
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <h2 class="section-title mb-3">Employee profile</h2>
+                    <div class="key-field"><span>Employee ID</span><strong>@_profile.EmployeeNo</strong></div>
+                    <div class="key-field"><span>Name</span><strong>@_profile.FullName</strong></div>
+                    <div class="key-field"><span>Position</span><strong>@(string.IsNullOrWhiteSpace(_profile.Position) ? "-" : _profile.Position)</strong></div>
+                    <div class="key-field"><span>Department</span><strong>@(string.IsNullOrWhiteSpace(_profile.Department) ? "-" : _profile.Department)</strong></div>
+                    <div class="key-field"><span>Date hired</span><strong>@_profile.DateHired.ToString("MMM dd, yyyy")</strong></div>
+                    <div class="key-field"><span>Status</span><strong>@(_profile.IsActive ? "Active" : "Inactive")</strong></div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="6">
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <h2 class="section-title mb-3">Contact details</h2>
+
+                    @if (Session.Can(Permissions.MyProfileEdit))
+                    {
+                        <MudTextField @bind-Value="_phone" Label="Phone number" Variant="Variant.Outlined" MaxLength="50" Class="mb-3" />
+                        <MudTextField @bind-Value="_email" Label="Email" Variant="Variant.Outlined" MaxLength="100" Class="mb-3" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveContactAsync" Disabled="_saving">
+                            Save contact details
+                        </MudButton>
+                        <div class="hint mt-2">Other details can only be changed by HR.</div>
+                    }
+                    else
+                    {
+                        <div class="key-field"><span>Phone</span><strong>@_profile.Phone</strong></div>
+                        <div class="key-field"><span>Email</span><strong>@(string.IsNullOrWhiteSpace(_profile.Email) ? "-" : _profile.Email)</strong></div>
+                    }
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+    else if (_tab == "payslips")
+    {
+        @if (_selected is not null && _selected.PayrollRun is not null && _settings is not null)
+        {
+            <div class="no-print mb-3">
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="CloseSlip">Back to my payslips</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync">Print</MudButton>
+            </div>
+
+            <PayslipView Payslip="_selected" Run="_selected.PayrollRun!" Settings="_settings" />
+        }
+        else
+        {
+            <MudPaper Class="app-card" Elevation="0">
+                <MudTable Items="_payslips" Hover="true" Elevation="0" Class="app-table">
+                    <HeaderContent>
+                        <MudTh>Pay period</MudTh>
+                        <MudTh>Pay date</MudTh>
+                        <MudTh Style="text-align: right;">Gross</MudTh>
+                        <MudTh Style="text-align: right;">Deductions</MudTh>
+                        <MudTh Style="text-align: right;">Net pay</MudTh>
+                        <MudTh>Payment</MudTh>
+                        <MudTh Style="text-align: right;">Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Pay period">@context.Period</MudTd>
+                        <MudTd DataLabel="Pay date">@context.PayDate.ToString("MMM dd, yyyy")</MudTd>
+                        <MudTd DataLabel="Gross" Style="text-align: right;">@Peso(context.Gross)</MudTd>
+                        <MudTd DataLabel="Deductions" Style="text-align: right;">@Peso(context.Deductions)</MudTd>
+                        <MudTd DataLabel="Net pay" Style="text-align: right;"><b>@Peso(context.Net)</b></MudTd>
+                        <MudTd DataLabel="Payment">
+                            <span class="@(context.IsPaid ? "status-pill ok" : "status-pill info")">@(context.IsPaid ? "Paid" : "Processing")</span>
+                        </MudTd>
+                        <MudTd DataLabel="Actions">
+                            <div class="row-actions">
+                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => OpenSlipAsync(context.PayslipId))">View</MudButton>
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.Receipt" Size="Size.Large" />
+                            <div class="empty-title">No payslips yet</div>
+                            <div class="empty-sub">Payslips appear here after payroll is finalized.</div>
+                        </div>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        }
+    }
+    else if (_tab == "salary")
+    {
+        @if (_salary is null)
+        {
+            <MudAlert Severity="Severity.Info">No salary information is available.</MudAlert>
+        }
+        else
+        {
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="5">
+                    <MudPaper Class="app-card pa-5" Elevation="0">
+                        <h2 class="section-title mb-3">Current pay rate</h2>
+                        <div class="kpi-value">@Peso(_salary.Rate)</div>
+                        <div class="muted">@(_salary.PayType == PayType.Daily ? "per day" : "per month")</div>
+                        <div class="hint mt-3">Your rate changes only through HR, with an effective date.</div>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="7">
+                    <MudPaper Class="app-card pa-5" Elevation="0">
+                        <h2 class="section-title mb-3">Allowances, bonuses and deductions</h2>
+
+                        @if (_salary.Items.Count == 0)
+                        {
+                            <p class="muted">No pay items are assigned to you.</p>
+                        }
+                        else
+                        {
+                            <div class="table-scroll">
+                                <table class="mini-table">
+                                    <thead>
+                                        <tr><th>Item</th><th>Type</th><th class="num">Amount</th><th>Schedule</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (MyPayItemRow item in _salary.Items)
+                                        {
+                                            <tr>
+                                                <td>@item.Name</td>
+                                                <td><span class="@(item.Kind == PayItemKind.Earning ? "status-pill ok" : "status-pill warn")">@item.Kind</span></td>
+                                                <td class="num">@Peso(item.Amount)</td>
+                                                <td>@ScheduleText(item.Schedule)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudPaper Class="app-card pa-5" Elevation="0">
+                        <div class="section-head">
+                            <h2 class="section-title">Latest pay breakdown</h2>
+                            <span class="muted">@(_salary.Latest is null ? "No finalized payroll yet" : _salary.LatestPeriod)</span>
+                        </div>
+
+                        @if (_salary.Latest is not null)
+                        {
+                            <MudGrid Spacing="3">
+                                <MudItem xs="12" md="6">
+                                    <table class="mini-table">
+                                        <thead><tr><th>Earnings</th><th class="num">Amount</th></tr></thead>
+                                        <tbody>
+                                            @foreach (PayslipLine line in _salary.Latest.Lines.Where(l => l.Kind == PayItemKind.Earning).OrderBy(l => l.Id))
+                                            {
+                                                <tr><td>@line.Description</td><td class="num">@Peso(line.Amount)</td></tr>
+                                            }
+                                            <tr><td><b>Gross pay</b></td><td class="num"><b>@Peso(_salary.Latest.GrossPay)</b></td></tr>
+                                        </tbody>
+                                    </table>
+                                </MudItem>
+                                <MudItem xs="12" md="6">
+                                    <table class="mini-table">
+                                        <thead><tr><th>Deductions</th><th class="num">Amount</th></tr></thead>
+                                        <tbody>
+                                            @foreach (PayslipLine line in _salary.Latest.Lines.Where(l => l.Kind == PayItemKind.Deduction).OrderBy(l => l.Id))
+                                            {
+                                                <tr><td>@line.Description</td><td class="num">@Peso(line.Amount)</td></tr>
+                                            }
+                                            <tr><td><b>Total deductions</b></td><td class="num"><b>@Peso(_salary.Latest.TotalDeductions)</b></td></tr>
+                                        </tbody>
+                                    </table>
+                                </MudItem>
+                            </MudGrid>
+
+                            <div class="kpi-value mt-3">Net pay: @Peso(_salary.Latest.NetPay)</div>
+                        }
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        }
+    }
+    else if (_tab == "attendance")
+    {
+        <MudPaper Class="app-card" Elevation="0">
+            <div class="card-toolbar">
+                <MudDatePicker Date="_from" DateChanged="OnFromChanged" Label="From" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Style="max-width: 190px;" />
+                <MudDatePicker Date="_to" DateChanged="OnToChanged" Label="To" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Style="max-width: 190px;" />
+                <span class="muted">Up to 3 months at a time. Total hours: <b>@TotalHours.ToString("0.00")</b></span>
+            </div>
+
+            <MudTable Items="_attendance" Hover="true" Elevation="0" Class="app-table">
+                <HeaderContent>
+                    <MudTh>Date</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Time in</MudTh>
+                    <MudTh>Time out</MudTh>
+                    <MudTh Style="text-align: right;">Hours</MudTh>
+                    <MudTh>Remarks</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Date">@context.Date.ToString("ddd, MMM dd, yyyy")</MudTd>
+                    <MudTd DataLabel="Status"><span class="@StatusClass(context.Status)">@context.Status</span></MudTd>
+                    <MudTd DataLabel="Time in">@FormatTime(context.TimeIn)</MudTd>
+                    <MudTd DataLabel="Time out">@FormatTime(context.TimeOut)</MudTd>
+                    <MudTd DataLabel="Hours" Style="text-align: right;">@context.Hours.ToString("0.00")</MudTd>
+                    <MudTd DataLabel="Remarks">@context.Remarks</MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="empty-state">
+                        <MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Large" />
+                        <div class="empty-title">No attendance records in this period</div>
+                    </div>
+                </NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    }
+}
+
+@code {
+    private MyProfile? _profile;
+    private List<MyPayslipRow> _payslips = new();
+    private Payslip? _selected;
+    private PayrollSettings? _settings;
+    private MySalaryView? _salary;
+    private List<MyAttendanceRow> _attendance = new();
+
+    private string _tab = "profile";
+    private string _phone = "";
+    private string _email = "";
+    private DateTime? _from = DateTime.Today.AddDays(-30);
+    private DateTime? _to = DateTime.Today;
+
+    private bool _loading = true;
+    private bool _saving;
+    private bool _payslipsLoaded;
+    private bool _salaryLoaded;
+    private bool _attendanceLoaded;
+
+    private double TotalHours => _attendance.Sum(a => a.Hours);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _profile = await Portal.GetProfileAsync();
+
+            if (_profile is not null)
+            {
+                _phone = _profile.Phone;
+                _email = _profile.Email;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load your profile: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private string TabClass(string tab) => _tab == tab ? "pill-tab active" : "pill-tab";
+
+    private async Task SetTab(string tab)
+    {
+        _tab = tab;
+        _selected = null;
+        _loading = true;
+
+        try
+        {
+            if (tab == "payslips" && !_payslipsLoaded)
+            {
+                _payslips = await Portal.GetPayslipsAsync();
+                _payslipsLoaded = true;
+            }
+            else if (tab == "salary" && !_salaryLoaded)
+            {
+                _salary = await Portal.GetSalaryAsync();
+                _salaryLoaded = true;
+            }
+            else if (tab == "attendance" && !_attendanceLoaded)
+            {
+                await LoadAttendanceAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load this section: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAttendanceAsync()
+    {
+        DateTime from = _from ?? DateTime.Today.AddDays(-30);
+        DateTime to = _to ?? DateTime.Today;
+
+        if (to < from)
+        {
+            Snackbar.Add("The To date cannot be before the From date.", Severity.Warning);
+            return;
+        }
+
+        if ((to - from).TotalDays > 92)
+        {
+            Snackbar.Add("Choose a period of 3 months or less.", Severity.Warning);
+            return;
+        }
+
+        _attendance = await Portal.GetAttendanceAsync(from, to);
+        _attendanceLoaded = true;
+    }
+
+    private async Task OnFromChanged(DateTime? value)
+    {
+        _from = value;
+        await ReloadAttendanceAsync();
+    }
+
+    private async Task OnToChanged(DateTime? value)
+    {
+        _to = value;
+        await ReloadAttendanceAsync();
+    }
+
+    private async Task ReloadAttendanceAsync()
+    {
+        try
+        {
+            await LoadAttendanceAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load attendance: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveContactAsync()
+    {
+        _saving = true;
+
+        try
+        {
+            string? error = await Portal.UpdateContactAsync(_phone, _email);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Your contact details were saved.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenSlipAsync(int payslipId)
+    {
+        try
+        {
+            _settings ??= await SettingsService.GetAsync();
+            _selected = await Portal.GetPayslipAsync(payslipId);
+
+            if (_selected is null)
+                Snackbar.Add("That payslip is not available.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not open the payslip: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void CloseSlip() => _selected = null;
+
+    private async Task PrintAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("window.print");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not open the print dialog: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private static string ScheduleText(PayItemSchedule schedule) => schedule switch
+    {
+        PayItemSchedule.OneTime => "One-time",
+        PayItemSchedule.MonthlySplit => "Monthly (split)",
+        _ => "Every payroll"
+    };
+
+    private static string StatusClass(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "status-pill ok",
+        AttendanceStatus.Late => "status-pill warn",
+        AttendanceStatus.Absent => "status-pill danger",
+        AttendanceStatus.HalfDay => "status-pill info",
+        _ => "status-pill off"
+    };
+
+    private static string FormatTime(TimeSpan? time) =>
+        time is { } t ? DateTime.Today.Add(t).ToString("hh:mm tt") : "-";
+
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+}

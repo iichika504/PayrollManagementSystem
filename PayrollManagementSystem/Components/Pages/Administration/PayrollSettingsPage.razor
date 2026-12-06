@@ -1,0 +1,170 @@
+﻿@page "/settings/payroll"
+@inject IPayrollSettingsService SettingsService
+@inject ISnackbar Snackbar
+
+<PageTitle>Payroll Settings - Payroll System</PageTitle>
+
+<PageHeader Title="Payroll Settings" Subtitle="Pay frequency, working hours, late rules and contribution timing." />
+
+@if (_settings is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    <MudPaper Class="pa-6" Elevation="1">
+
+        <MudText Typo="Typo.h6" Class="mb-3">Company (printed on payslips)</MudText>
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_settings.CompanyName"
+                              Label="Company name"
+                              Variant="Variant.Outlined"
+                              MaxLength="150" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_settings.CompanyAddress"
+                              Label="Company address"
+                              Variant="Variant.Outlined"
+                              MaxLength="250" />
+            </MudItem>
+        </MudGrid>
+
+        <MudDivider Class="my-6" />
+
+        <MudText Typo="Typo.h6" Class="mb-3">Pay rules</MudText>
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="PayFrequency"
+                           @bind-Value="_settings.PayFrequency"
+                           Label="Pay Frequency"
+                           Variant="Variant.Outlined">
+                    @foreach (var frequency in Enum.GetValues<PayFrequency>())
+                    {
+                        <MudSelectItem T="PayFrequency" Value="frequency">@frequency</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="decimal"
+                                 @bind-Value="_settings.HoursPerDay"
+                                 Label="Working hours per day"
+                                 Variant="Variant.Outlined"
+                                 Min="1m"
+                                 Max="24m" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="decimal"
+                                 @bind-Value="_settings.OvertimeMultiplier"
+                                 Label="Overtime pay multiplier"
+                                 Variant="Variant.Outlined"
+                                 Min="1m"
+                                 Max="3m"
+                                 HelperText="Overtime pay = hourly rate x hours x this number. 1.25 pays 125%. This is one flat rate; holiday and rest-day overtime usually pay more, so confirm the rule with your accountant." />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int"
+                                 @bind-Value="_settings.MonthlyPaidFactor"
+                                 Label="Monthly-paid: days per year"
+                                 Variant="Variant.Outlined"
+                                 Min="200"
+                                 Max="400"
+                                 HelperText="Used to get a daily rate from a monthly salary. DOLE handbook: 365." />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int"
+                                 @bind-Value="_settings.DailyPaidFactor"
+                                 Label="Daily-paid: days per year"
+                                 Variant="Variant.Outlined"
+                                 Min="200"
+                                 Max="400"
+                                 HelperText="Used to get a monthly equivalent from a daily rate. 313 = 6-day week, 261 = 5-day week." />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTimePicker @bind-Time="_workStart"
+                               Label="Work start time"
+                               Variant="Variant.Outlined"
+                               AmPm="true" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int"
+                                 @bind-Value="_settings.LateGraceMinutes"
+                                 Label="Late grace period (minutes)"
+                                 Variant="Variant.Outlined"
+                                 Min="0"
+                                 Max="120"
+                                 HelperText="Clocking in later than start time + grace counts as late, from the first minute." />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="ContributionSchedule"
+                           @bind-Value="_settings.ContributionSchedule"
+                           Label="Deduct SSS / PhilHealth / Pag-IBIG"
+                           Variant="Variant.Outlined"
+                           HelperText="Applies to semi-monthly pay. Monthly pay always deducts once.">
+                    <MudSelectItem T="ContributionSchedule" Value="ContributionSchedule.SplitEveryPayroll">Split across every payroll</MudSelectItem>
+                    <MudSelectItem T="ContributionSchedule" Value="ContributionSchedule.FirstPayrollOfMonth">First payroll of the month</MudSelectItem>
+                    <MudSelectItem T="ContributionSchedule" Value="ContributionSchedule.LastPayrollOfMonth">Last payroll of the month</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+
+        <MudButton Class="mt-6"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="SaveAsync"
+                   Disabled="_saving">
+            Save Settings
+        </MudButton>
+    </MudPaper>
+}
+
+@code {
+    private PayrollSettings? _settings;
+    private TimeSpan? _workStart;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _settings = await SettingsService.GetAsync();
+            _workStart = _settings.WorkStartTime;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load settings: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_settings is null)
+            return;
+
+        _saving = true;
+
+        try
+        {
+            _settings.WorkStartTime = _workStart ?? new TimeSpan(8, 0, 0);
+
+            await SettingsService.SaveAsync(_settings);
+            Snackbar.Add("Settings saved.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

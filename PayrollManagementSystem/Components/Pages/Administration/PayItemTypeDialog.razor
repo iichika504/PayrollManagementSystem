@@ -1,0 +1,60 @@
+﻿<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudTextField @bind-Value="Definition.Name"
+                          Label="Name"
+                          Variant="Variant.Outlined"
+                          Required="true"
+                          RequiredError="Name is required."
+                          MaxLength="100"
+                          Class="mb-3" />
+
+            <MudSelect T="PayItemKind"
+                       @bind-Value="Definition.Kind"
+                       Label="Kind"
+                       Variant="Variant.Outlined"
+                       Class="mb-3">
+                <MudSelectItem T="PayItemKind" Value="PayItemKind.Earning">Earning (adds to pay)</MudSelectItem>
+                <MudSelectItem T="PayItemKind" Value="PayItemKind.Deduction">Deduction (subtracts from pay)</MudSelectItem>
+            </MudSelect>
+
+            @if (Definition.Kind == PayItemKind.Earning)
+            {
+                <MudSwitch @bind-Value="Definition.IsTaxable"
+                           Label="Taxable income"
+                           Color="Color.Primary" />
+                <MudSwitch @bind-Value="Definition.CountsToward13thMonth"
+                           Label="Counts toward 13th month pay"
+                           Color="Color.Primary" />
+            }
+
+            <MudSwitch @bind-Value="Definition.IsActive"
+                       Label="Active"
+                       Color="Color.Success" />
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public PayItemType Definition { get; set; } = new();
+
+    private MudForm _form = default!;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        await _form.ValidateAsync();
+
+        if (_form.IsValid)
+            MudDialog.Close(DialogResult.Ok(Definition));
+    }
+}

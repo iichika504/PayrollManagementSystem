@@ -1,0 +1,145 @@
+﻿@page "/departments"
+@inject IDepartmentService DepartmentService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Departments - Payroll System</PageTitle>
+
+<PageHeader Title="Departments" Subtitle="Group your employees and see headcount at a glance.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Add department</MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="pa-4" Elevation="1">
+    <MudTable Items="_departments" Loading="_loading" Hover="true" Striped="true">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Description</MudTh>
+            <MudTh>Employees</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Name">@context.Name</MudTd>
+            <MudTd DataLabel="Description">@context.Description</MudTd>
+            <MudTd DataLabel="Employees">@context.Employees.Count</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                               Size="Size.Small"
+                               OnClick="@(() => EditAsync(context))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                               Size="Size.Small"
+                               Color="Color.Error"
+                               OnClick="@(() => DeleteAsync(context))" />
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <MudText>No departments yet.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<Department> _departments = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _departments = await DepartmentService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load departments: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private Task AddAsync()
+    {
+        return OpenDialogAsync(new Department(), "Add Department");
+    }
+
+    private Task EditAsync(Department department)
+    {
+        // Edit a COPY so pressing Cancel doesn't change the row in the table.
+        var copy = new Department
+        {
+            Id = department.Id,
+            Name = department.Name,
+            Description = department.Description
+        };
+        return OpenDialogAsync(copy, "Edit Department");
+    }
+
+    private async Task OpenDialogAsync(Department department, string title)
+    {
+        var parameters = new DialogParameters<DepartmentDialog>
+        {
+            { x => x.Department, department }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<DepartmentDialog>(title, parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        var saved = (Department)result.Data!;
+
+        try
+        {
+            if (saved.Id == 0)
+                await DepartmentService.AddAsync(saved);
+            else
+                await DepartmentService.UpdateAsync(saved);
+
+            Snackbar.Add("Department saved.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(Department department)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Department",
+            $"Delete the {department.Name} department?",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        bool deleted = await DepartmentService.DeleteAsync(department.Id);
+
+        if (deleted)
+            Snackbar.Add("Department deleted.", Severity.Success);
+        else
+            Snackbar.Add("Cannot delete: employees are still assigned to this department.", Severity.Warning);
+
+        await LoadAsync();
+    }
+}

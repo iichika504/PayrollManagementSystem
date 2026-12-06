@@ -1,0 +1,259 @@
+﻿@inject IPayItemService PayItemService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.h6">@Employee.Lastname, @Employee.Firstname</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+            Allowances, bonuses and deductions for this employee
+        </MudText>
+
+        <MudText Typo="Typo.subtitle2" Class="mb-2">
+            @(_editId == 0 ? "Add pay item" : "Edit pay item")
+        </MudText>
+
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int"
+                           @bind-Value="_typeId"
+                           Label="Pay item"
+                           Variant="Variant.Outlined">
+                    @foreach (var t in _types)
+                    {
+                        <MudSelectItem T="int" Value="t.Id">@($"{t.Name} ({t.Kind})")</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="decimal"
+                                 @bind-Value="_amount"
+                                 Label="Amount"
+                                 Variant="Variant.Outlined"
+                                 Min="0m"
+                                 Format="N2"
+                                 HideSpinButtons="true"
+                                 Adornment="Adornment.Start"
+                                 AdornmentText="₱" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="PayItemSchedule"
+                           @bind-Value="_schedule"
+                           Label="Schedule"
+                           Variant="Variant.Outlined">
+                    <MudSelectItem T="PayItemSchedule" Value="PayItemSchedule.OneTime">One-time</MudSelectItem>
+                    <MudSelectItem T="PayItemSchedule" Value="PayItemSchedule.EveryPayroll">Every payroll</MudSelectItem>
+                    <MudSelectItem T="PayItemSchedule" Value="PayItemSchedule.MonthlySplit">Monthly (split across pay periods)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_startDate"
+                               Label="@(_schedule == PayItemSchedule.OneTime ? "Applies on" : "Start date")"
+                               Variant="Variant.Outlined"
+                               Editable="true" />
+            </MudItem>
+
+            @if (_schedule != PayItemSchedule.OneTime)
+            {
+                <MudItem xs="12" sm="6">
+                    <MudDatePicker @bind-Date="_endDate"
+                                   Label="End date (leave empty if ongoing)"
+                                   Variant="Variant.Outlined"
+                                   Editable="true"
+                                   Clearable="true" />
+                </MudItem>
+            }
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_remarks"
+                              Label="Remarks"
+                              Variant="Variant.Outlined"
+                              MaxLength="250" />
+            </MudItem>
+        </MudGrid>
+
+        <MudStack Row="true" Class="mt-3">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       OnClick="SaveAsync"
+                       Disabled="_saving">
+                @(_editId == 0 ? "Add" : "Save Changes")
+            </MudButton>
+            @if (_editId != 0)
+            {
+                <MudButton OnClick="ResetForm">Cancel edit</MudButton>
+            }
+        </MudStack>
+
+        <MudDivider Class="my-4" />
+
+        <MudTable Items="_items" Dense="true" Hover="true">
+            <HeaderContent>
+                <MudTh>Item</MudTh>
+                <MudTh>Amount</MudTh>
+                <MudTh>Schedule</MudTh>
+                <MudTh>Period</MudTh>
+                <MudTh>Actions</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Item">
+                    @context.PayItemType?.Name
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Color="@(context.PayItemType?.Kind == PayItemKind.Deduction ? Color.Warning : Color.Success)">
+                        @context.PayItemType?.Kind
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Amount">₱@context.Amount.ToString("N2")</MudTd>
+                <MudTd DataLabel="Schedule">@ScheduleText(context.Schedule)</MudTd>
+                <MudTd DataLabel="Period">@PeriodText(context)</MudTd>
+                <MudTd DataLabel="Actions">
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                   Size="Size.Small"
+                                   OnClick="@(() => Edit(context))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                   Size="Size.Small"
+                                   Color="Color.Error"
+                                   OnClick="@(() => DeleteAsync(context))" />
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>No pay items assigned yet.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Employee Employee { get; set; } = new();
+
+    private List<PayItemType> _types = new();
+    private List<EmployeePayItem> _items = new();
+
+    private int _editId;
+    private int _typeId;
+    private decimal _amount;
+    private PayItemSchedule _schedule = PayItemSchedule.EveryPayroll;
+    private DateTime? _startDate = DateTime.Today;
+    private DateTime? _endDate;
+    private string _remarks = "";
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _types = await PayItemService.GetTypesAsync(activeOnly: true);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await PayItemService.GetForEmployeeAsync(Employee.Id);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+
+        try
+        {
+            var item = new EmployeePayItem
+            {
+                Id = _editId,
+                EmployeeId = Employee.Id,
+                PayItemTypeId = _typeId,
+                Amount = _amount,
+                Schedule = _schedule,
+                StartDate = _startDate ?? DateTime.Today,
+                EndDate = _endDate,
+                Remarks = _remarks
+            };
+
+            string? error = await PayItemService.SaveAssignmentAsync(item);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Pay item saved.", Severity.Success);
+            ResetForm();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Edit(EmployeePayItem item)
+    {
+        _editId = item.Id;
+        _typeId = item.PayItemTypeId;
+        _amount = item.Amount;
+        _schedule = item.Schedule;
+        _startDate = item.StartDate;
+        _endDate = item.EndDate;
+        _remarks = item.Remarks;
+    }
+
+    private void ResetForm()
+    {
+        _editId = 0;
+        _typeId = 0;
+        _amount = 0;
+        _schedule = PayItemSchedule.EveryPayroll;
+        _startDate = DateTime.Today;
+        _endDate = null;
+        _remarks = "";
+    }
+
+    private async Task DeleteAsync(EmployeePayItem item)
+    {
+        await PayItemService.DeleteAssignmentAsync(item.Id);
+        Snackbar.Add("Pay item removed.", Severity.Success);
+
+        if (_editId == item.Id)
+            ResetForm();
+
+        await LoadAsync();
+    }
+
+    private void Close() => MudDialog.Close();
+
+    private static string ScheduleText(PayItemSchedule schedule)
+    {
+        if (schedule == PayItemSchedule.OneTime)
+            return "One-time";
+        if (schedule == PayItemSchedule.MonthlySplit)
+            return "Monthly (split)";
+        return "Every payroll";
+    }
+
+    private static string PeriodText(EmployeePayItem item)
+    {
+        string start = item.StartDate.ToString("MMM dd, yyyy");
+
+        if (item.Schedule == PayItemSchedule.OneTime)
+            return start;
+
+        string end = item.EndDate.HasValue
+            ? item.EndDate.Value.ToString("MMM dd, yyyy")
+            : "ongoing";
+
+        return start + " to " + end;
+    }
+}

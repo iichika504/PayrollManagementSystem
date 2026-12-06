@@ -1,0 +1,187 @@
+﻿@page "/my/leave"
+@inject ILeaveService Leave
+@inject UserSession Session
+@inject ISnackbar Snackbar
+
+<PageTitle>My leave - Payroll System</PageTitle>
+
+<PageHeader Title="My leave" Subtitle="Your balance for this year, and applying for leave. Sundays are not counted as leave days." />
+
+@if (Session.EmployeeId is null)
+{
+    <MudAlert Severity="Severity.Info">Your account is not linked to an employee record. Please contact HR.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="3" Class="mb-3">
+        @foreach (LeaveBalanceRow b in _balances)
+        {
+            <MudItem xs="12" sm="6" lg="3">
+                <MudPaper Class="app-card pa-4" Elevation="0">
+                    <div class="kpi-label">@b.TypeName</div>
+                    <div class="kpi-value">@b.Available.ToString("0.#") <span class="kpi-unit">day(s) left</span></div>
+                    <div class="kpi-caption">@b.Entitlement.ToString("0.#") total · @b.Used.ToString("0.#") used · @b.Pending.ToString("0.#") pending</div>
+                </MudPaper>
+            </MudItem>
+        }
+
+        @if (_balances.Count == 0 && !_loading)
+        {
+            <MudItem xs="12"><MudAlert Severity="Severity.Info">No leave balances have been set up yet. Please contact HR.</MudAlert></MudItem>
+        }
+    </MudGrid>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" lg="5">
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <h2 class="section-title mb-3">Apply for leave</h2>
+
+                <MudSelect T="int" @bind-Value="_typeId" Label="Leave type" Variant="Variant.Outlined" Class="mb-3">
+                    @foreach (LeaveType type in _types)
+                    {
+                        <MudSelectItem T="int" Value="type.Id">@type.Name</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <div class="picker-box wide mb-3">
+                    <MudDatePicker @bind-Date="_start" Label="From" Variant="Variant.Outlined" />
+                </div>
+                <div class="picker-box wide mb-3">
+                    <MudDatePicker @bind-Date="_end" Label="To" Variant="Variant.Outlined" />
+                </div>
+
+                @if (DaysText is not null)
+                {
+                    <div class="hint mb-2">@DaysText</div>
+                }
+
+                <MudTextField @bind-Value="_reason" Label="Reason" Variant="Variant.Outlined" Lines="3" MaxLength="300" Class="mb-3" />
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ApplyAsync" Disabled="_saving">
+                    Submit request
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" lg="7">
+            <MudPaper Class="app-card" Elevation="0">
+                <MudTable Items="_requests" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+                    <HeaderContent>
+                        <MudTh>Type</MudTh>
+                        <MudTh>Dates</MudTh>
+                        <MudTh Style="text-align: right;">Days</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Note</MudTh>
+                        <MudTh Style="text-align: right;">Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Type">@context.TypeName</MudTd>
+                        <MudTd DataLabel="Dates">@context.Start.ToString("MMM dd") - @context.End.ToString("MMM dd, yyyy")</MudTd>
+                        <MudTd DataLabel="Days" Style="text-align: right;">@context.Days.ToString("0.#")</MudTd>
+                        <MudTd DataLabel="Status"><span class="@StatusUi.Pill(context.Status)">@context.Status</span></MudTd>
+                        <MudTd DataLabel="Note">@context.DecisionNote</MudTd>
+                        <MudTd DataLabel="Actions">
+                            <div class="row-actions">
+                                @if (context.Status == RequestStatus.Pending)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => CancelAsync(context.Id))">Cancel</MudButton>
+                                }
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.EventAvailable" Size="Size.Large" />
+                            <div class="empty-title">No leave requests yet</div>
+                        </div>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private List<LeaveType> _types = new();
+    private List<LeaveBalanceRow> _balances = new();
+    private List<LeaveRequestRow> _requests = new();
+    private int _typeId;
+    private DateTime? _start = DateTime.Today;
+    private DateTime? _end = DateTime.Today;
+    private string _reason = "";
+    private bool _loading = true;
+    private bool _saving;
+
+    private string? DaysText =>
+        _start is DateTime s && _end is DateTime e && e >= s
+            ? $"{SelfServiceRules.CountDays(s, e):0.#} working day(s), Sundays not counted."
+            : null;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _types = await Leave.GetTypesAsync(true);
+            _balances = await Leave.GetMyBalancesAsync(DateTime.Today.Year);
+            _requests = await Leave.GetMyRequestsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load your leave: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (_start is null || _end is null)
+        {
+            Snackbar.Add("Choose the first and last day of your leave.", Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+
+        try
+        {
+            string? error = await Leave.ApplyAsync(_typeId, _start.Value, _end.Value, _reason);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Your leave request was submitted.", Severity.Success);
+            _reason = "";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not submit: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelAsync(int id)
+    {
+        string? error = await Leave.CancelMineAsync(id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Request cancelled.", Severity.Success);
+
+        await LoadAsync();
+    }
+}

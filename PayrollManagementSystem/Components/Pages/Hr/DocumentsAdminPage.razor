@@ -1,0 +1,216 @@
+﻿@page "/documents"
+@inject IDocumentService Documents
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Documents - Payroll System</PageTitle>
+
+<PageHeader Title="Documents" Subtitle="Share files with everyone or with one employee. PDF, Word, Excel, PNG and JPG, up to 5 MB." />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" lg="4">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <h2 class="section-title mb-3">Upload a document</h2>
+
+            <MudTextField @bind-Value="_title" Label="Title" Variant="Variant.Outlined" MaxLength="150" Class="mb-3" />
+            <MudTextField @bind-Value="_description" Label="Description (optional)" Variant="Variant.Outlined" MaxLength="300" Lines="2" Class="mb-3" />
+
+            <MudSelect T="int?" @bind-Value="_employeeId" Label="Shared with" Variant="Variant.Outlined" Clearable="true"
+                       HelperText="Leave empty to share with every employee." Class="mb-3">
+                @foreach (PersonOption person in _people)
+                {
+                    <MudSelectItem T="int?" Value="@((int?)person.Id)">@person.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <InputFile @key="_fileKey" OnChange="OnFileSelected" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx" class="file-input" />
+            @if (_file is not null)
+            {
+                <div class="hint">@_file.Name (@StatusUi.FileSize(_file.Size))</div>
+            }
+
+            <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Primary" OnClick="UploadAsync" Disabled="_busy">
+                Upload
+            </MudButton>
+            @if (_busy)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mt-2" />
+            }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" lg="8">
+        <MudPaper Class="app-card" Elevation="0">
+            <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+                <HeaderContent>
+                    <MudTh>Document</MudTh>
+                    <MudTh>Shared with</MudTh>
+                    <MudTh>Added</MudTh>
+                    <MudTh Style="text-align: right;">Size</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh Style="text-align: right;">Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Document">
+                        <div class="person-meta">
+                            <span class="person-name">@context.Title</span>
+                            <span class="person-sub">@context.FileName</span>
+                        </div>
+                    </MudTd>
+                    <MudTd DataLabel="Shared with">@context.Audience</MudTd>
+                    <MudTd DataLabel="Added">@context.UploadedAt.ToLocalTime().ToString("MMM dd, yyyy")</MudTd>
+                    <MudTd DataLabel="Size" Style="text-align: right;">@StatusUi.FileSize(context.Size)</MudTd>
+                    <MudTd DataLabel="Status"><span class="@(context.IsActive ? "status-pill ok" : "status-pill off")">@(context.IsActive ? "Visible" : "Hidden")</span></MudTd>
+                    <MudTd DataLabel="Actions">
+                        <div class="row-actions">
+                            <a class="link-button" href="@($"/documents/download/{context.Id}")" download>Download</a>
+                            <MudIconButton Icon="@(context.IsActive? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                                           Size="Size.Small" Title="@(context.IsActive ? "Hide from employees" : "Show to employees")"
+                                           OnClick="@(() => ToggleAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           Title="Delete" OnClick="@(() => DeleteAsync(context))" />
+                        </div>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="empty-state">
+                        <MudIcon Icon="@Icons.Material.Filled.Folder" Size="Size.Large" />
+                        <div class="empty-title">No documents yet</div>
+                    </div>
+                </NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<DocumentRow> _items = new();
+    private List<PersonOption> _people = new();
+    private IBrowserFile? _file;
+    private string _title = "";
+    private string _description = "";
+    private int? _employeeId;
+    private int _fileKey;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _people = await Documents.GetEmployeeOptionsAsync();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load documents: {ex.Message}", Severity.Error);
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _items = await Documents.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load documents: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnFileSelected(InputFileChangeEventArgs e)
+    {
+        IBrowserFile? picked = e.GetMultipleFiles(1).FirstOrDefault();
+
+        if (picked is not null && picked.Size > DocumentRules.MaxBytes)
+        {
+            Snackbar.Add("The file must be 5 MB or smaller.", Severity.Warning);
+            _file = null;
+            _fileKey++;
+            return;
+        }
+
+        _file = picked;
+
+        if (picked is not null && string.IsNullOrWhiteSpace(_title))
+            _title = Path.GetFileNameWithoutExtension(picked.Name);
+    }
+
+    private async Task UploadAsync()
+    {
+        if (_file is null)
+        {
+            Snackbar.Add("Choose a file first.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+
+        try
+        {
+            using Stream stream = _file.OpenReadStream(DocumentRules.MaxBytes);
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+
+            string? error = await Documents.UploadAsync(_title, _description, _file.Name, memory.ToArray(), _employeeId);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Document uploaded.", Severity.Success);
+            _title = "";
+            _description = "";
+            _employeeId = null;
+            _file = null;
+            _fileKey++;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not upload: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleAsync(DocumentRow row)
+    {
+        string? error = await Documents.SetActiveAsync(row.Id, !row.IsActive);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(DocumentRow row)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete document", $"Delete \"{row.Title}\"? It cannot be recovered.", yesText: "Delete", cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await Documents.DeleteAsync(row.Id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Document deleted.", Severity.Success);
+
+        await LoadAsync();
+    }
+}

@@ -1,0 +1,54 @@
+﻿@inject IPayrollSettingsService SettingsService
+
+<style>:root{--auth-brand:@_color;}</style>
+
+<div class="auth-brand">
+    @if (_hasLogo)
+    {
+        <img class="auth-logo" src="@($"/branding/logo?v={_version}")" alt="" />
+    }
+    else
+    {
+        <div class="auth-mark">@_initial</div>
+    }
+
+    <div class="auth-company">@_name</div>
+    <div class="auth-sub">@Subtitle</div>
+    @if (!string.IsNullOrWhiteSpace(_message))
+    {
+        <div class="auth-sub">@_message</div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string Subtitle { get; set; } = "";
+
+	private string _message = "";
+    private string _name = "Payroll System";
+    private string _initial = "P";
+    private string _color = ThemeFactory.DefaultPrimary;
+    private bool _hasLogo;
+    private string _version = "0";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            PayrollSettings settings = await SettingsService.GetAsync();
+
+            if (!string.IsNullOrWhiteSpace(settings.CompanyName))
+                _name = settings.CompanyName.Trim();
+
+            _initial = _name.Substring(0, 1).ToUpperInvariant();
+            _color = ThemeFactory.SafeColor(settings.PrimaryColor, ThemeFactory.DefaultPrimary);
+            _hasLogo = !string.IsNullOrEmpty(settings.LogoDataUrl);
+            _version = _hasLogo ? ThemeFactory.LogoVersion(settings.LogoDataUrl) : "0";
+            _message = settings.LoginMessage ?? "";
+        }
+        catch (Exception)
+        {
+            // The sign-in page must work even if the settings cannot be read.
+        }
+    }
+}

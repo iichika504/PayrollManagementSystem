@@ -1,0 +1,213 @@
+﻿@page "/admin/control"
+@inject IControlService Control
+@inject IAccountService Accounts
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Control center - Payroll System</PageTitle>
+
+<PageHeader Title="Control center" Subtitle="Maintenance mode, signed-in users, automatic backups and system health. Only you can see this page." />
+
+<MudGrid Spacing="3">
+
+    <MudItem xs="12" lg="6">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <div class="section-head">
+                <h2 class="section-title">Maintenance mode</h2>
+                <span class="@(_maintenance ? "status-pill danger" : "status-pill ok")">@(_maintenance ? "On" : "Off")</span>
+            </div>
+
+            <MudAlert Severity="Severity.Warning" Class="mb-3">
+                While this is on, everyone except you is signed out within about 30 seconds and cannot sign in.
+            </MudAlert>
+
+            <MudSwitch T="bool" @bind-Value="_maintenance" Label="Turn maintenance mode on" Color="Color.Error" />
+            <MudTextField @bind-Value="_message" Label="Message shown on the sign-in page (optional)" Variant="Variant.Outlined"
+                          MaxLength="300" Lines="2" Class="mt-2 mb-3" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveMaintenanceAsync">Save</MudButton>
+        </MudPaper>
+
+        <MudPaper Class="app-card pa-5 mt-3" Elevation="0">
+            <h2 class="section-title mb-1">Automatic backups</h2>
+            <div class="hint mb-3">
+                A copy of the database is saved once a day, after the chosen hour, while the app is running.
+                @(_lastAuto is DateTime last ? $"Last automatic backup: {last.ToLocalTime():MMM dd, yyyy h:mm tt}." : "No automatic backup has run yet.")
+            </div>
+
+            <MudSwitch T="bool" @bind-Value="_autoBackup" Label="Back up automatically every day" Color="Color.Primary" />
+
+            <MudGrid Class="mt-1">
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="int" @bind-Value="_hour" Label="Back up after" Variant="Variant.Outlined">
+                        @for (int h = 0; h < 24; h++)
+                        {
+                            <MudSelectItem T="int" Value="h">@DateTime.Today.AddHours(h).ToString("h:00 tt")</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudNumericField T="int" @bind-Value="_keep" Label="Keep the newest" Variant="Variant.Outlined" Min="1" Max="90"
+                                     HelperText="Older automatic backups are deleted. Manual backups are kept." />
+                </MudItem>
+            </MudGrid>
+
+            <MudStack Row="true" Class="mt-3">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveBackupAsync">Save</MudButton>
+                <MudButton Variant="Variant.Text" Href="/admin/system">View backup files</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" lg="6">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <div class="section-head">
+                <h2 class="section-title">System health</h2>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CheckAsync" Disabled="_checking">Run check</MudButton>
+            </div>
+
+            @if (_checking)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+            }
+            else if (_health is null)
+            {
+                <p class="muted">Press "Run check" to test the database and see the system status.</p>
+            }
+            else
+            {
+                <div class="key-field"><span>Database integrity</span><span class="@(_health.Integrity == "ok" ? "status-pill ok" : "status-pill danger")">@(_health.Integrity == "ok" ? "OK" : _health.Integrity)</span></div>
+                <div class="key-field"><span>Broken links between records</span><strong>@(_health.ForeignKeyProblems < 0 ? "Could not check" : _health.ForeignKeyProblems.ToString())</strong></div>
+                <div class="key-field"><span>Database size</span><strong>@StatusUi.FileSize(_health.DatabaseBytes)</strong></div>
+                <div class="key-field"><span>Employees</span><strong>@_health.Employees</strong></div>
+                <div class="key-field"><span>Accounts (active)</span><strong>@_health.Accounts (@_health.ActiveAccounts)</strong></div>
+                <div class="key-field"><span>Payslips</span><strong>@_health.Payslips</strong></div>
+                <div class="key-field"><span>Audit entries</span><strong>@_health.AuditEntries</strong></div>
+                <div class="key-field"><span>Backups on disk</span><strong>@_health.BackupCount @(_health.LastBackup is DateTime b ? $"(latest {b:MMM dd, h:mm tt})" : "")</strong></div>
+                <div class="key-field"><span>App running for</span><strong>@Uptime(_health.Uptime)</strong></div>
+                <div class="hint mt-2">@_health.DatabaseFile</div>
+            }
+        </MudPaper>
+
+        <MudPaper Class="app-card pa-5 mt-3" Elevation="0">
+            <div class="section-head">
+                <h2 class="section-title">Signed-in users</h2>
+                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="SignOutAllAsync">Sign out everyone else</MudButton>
+            </div>
+
+            <div class="hint mb-2">Signing a user out ends their session within about 30 seconds. They can sign in again unless the account is disabled.</div>
+
+            <div class="table-scroll">
+                <table class="mini-table">
+                    <thead><tr><th>Account</th><th>Type</th><th>Last sign-in</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (AccountRow account in _accounts)
+                        {
+                            <tr>
+                                <td>@account.DisplayName <span class="person-sub">(@account.Username)</span></td>
+                                <td>@RoleInfo.Name(account.Role)</td>
+                                <td>@(account.LastLoginAt is { } at ? at.ToLocalTime().ToString("MMM dd, h:mm tt") : "-")</td>
+                                <td class="num">
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => SignOutAsync(account))">Sign out</MudButton>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+</MudGrid>
+
+@code {
+    private bool _maintenance;
+    private string _message = "";
+    private bool _autoBackup;
+    private int _hour = 2;
+    private int _keep = 14;
+    private DateTime? _lastAuto;
+    private HealthReport? _health;
+    private List<AccountRow> _accounts = new();
+    private bool _checking;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            ControlSettings? settings = await Control.GetAsync();
+
+            if (settings is not null)
+            {
+                _maintenance = settings.Maintenance;
+                _message = settings.Message;
+                _autoBackup = settings.AutoBackup;
+                _hour = settings.Hour;
+                _keep = settings.Keep;
+                _lastAuto = settings.LastAuto;
+            }
+
+            await LoadAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load the control center: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        List<AccountRow> all = await Accounts.GetAccountsAsync();
+        _accounts = all.Where(a => a.Role != AppRole.SuperAdmin && a.Status == AccountStatus.Active).ToList();
+    }
+
+    private async Task SaveMaintenanceAsync()
+    {
+        string? error = await Control.SaveMaintenanceAsync(_maintenance, _message);
+        Snackbar.Add(error ?? (_maintenance ? "Maintenance mode is ON." : "Maintenance mode is off."), error is null ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task SaveBackupAsync()
+    {
+        string? error = await Control.SaveAutoBackupAsync(_autoBackup, _hour, _keep);
+        Snackbar.Add(error ?? "Backup settings saved.", error is null ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task CheckAsync()
+    {
+        _checking = true;
+
+        try
+        {
+            _health = await Control.CheckHealthAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"The health check failed: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _checking = false;
+        }
+    }
+
+    private async Task SignOutAsync(AccountRow account)
+    {
+        string? error = await Control.ForceSignOutAsync(account.Id);
+        Snackbar.Add(error ?? $"{account.DisplayName} will be signed out shortly.", error is null ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task SignOutAllAsync()
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Sign out everyone", "Sign out every other user now?", yesText: "Sign out everyone", cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await Control.ForceSignOutAllAsync();
+        Snackbar.Add(error ?? "Everyone else will be signed out shortly.", error is null ? Severity.Success : Severity.Warning);
+    }
+
+    private static string Uptime(TimeSpan span) =>
+        span.TotalDays >= 1 ? $"{(int)span.TotalDays}d {span.Hours}h" : $"{span.Hours}h {span.Minutes}m";
+}

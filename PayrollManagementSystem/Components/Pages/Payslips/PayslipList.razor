@@ -1,0 +1,158 @@
+﻿@page "/payslips"
+@inject IPayrollService PayrollService
+@inject ISnackbar Snackbar
+
+<PageTitle>Payslips - Payroll System</PageTitle>
+
+<PageHeader Title="Payslips" Subtitle="View and print payslips from finalized payroll runs." />
+
+@if (_loadingRuns)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (_runs.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">
+        No finalized payroll runs yet. Payslips become available after you finalize a payroll run.
+    </MudAlert>
+}
+else
+{
+    <MudPaper Class="pa-4" Elevation="1">
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+            <MudSelect T="int"
+                       Value="_runId"
+                       ValueChanged="OnRunChangedAsync"
+                       Label="Payroll run"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Style="max-width: 380px;">
+                @foreach (var run in _runs)
+                {
+                    <MudSelectItem T="int" Value="run.Id">@RunLabel(run)</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudTextField @bind-Value="_search"
+                          Placeholder="Search employee..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Immediate="true"
+                          Style="max-width: 280px;" />
+
+            <MudSpacer />
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Print"
+                       Href="@($"/payslips/print/{_runId}")"
+                       Target="_blank">
+                Print all
+            </MudButton>
+        </MudStack>
+
+        <MudTable Items="_payslips"
+                  Filter="FilterPayslip"
+                  Loading="_loading"
+                  Hover="true"
+                  Striped="true"
+                  Dense="true">
+            <HeaderContent>
+                <MudTh>Employee</MudTh>
+                <MudTh>Position</MudTh>
+                <MudTh>Department</MudTh>
+                <MudTh>Gross</MudTh>
+                <MudTh>Deductions</MudTh>
+                <MudTh>Net Pay</MudTh>
+                <MudTh>Actions</MudTh>
+            </HeaderContent>
+
+            <RowTemplate>
+                <MudTd DataLabel="Employee">@context.EmployeeName</MudTd>
+                <MudTd DataLabel="Position">@(string.IsNullOrWhiteSpace(context.Position) ? "-" : context.Position)</MudTd>
+                <MudTd DataLabel="Department">@(string.IsNullOrWhiteSpace(context.Department) ? "-" : context.Department)</MudTd>
+                <MudTd DataLabel="Gross">@Peso(context.GrossPay)</MudTd>
+                <MudTd DataLabel="Deductions">@Peso(context.TotalDeductions)</MudTd>
+                <MudTd DataLabel="Net Pay"><b>@Peso(context.NetPay)</b></MudTd>
+                <MudTd DataLabel="Actions">
+                    <MudIconButton Icon="@Icons.Material.Filled.Receipt"
+                                   Size="Size.Small"
+                                   Title="View payslip"
+                                   Href="@($"/payslips/{context.Id}")" />
+                </MudTd>
+            </RowTemplate>
+
+            <NoRecordsContent>
+                <MudText>No payslips found.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+
+    </MudPaper>
+}
+
+@code {
+    private List<PayrollRun> _runs = new();
+    private List<Payslip> _payslips = new();
+    private int _runId;
+    private string _search = "";
+    private bool _loadingRuns = true;
+    private bool _loading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _runs = await PayrollService.GetFinalizedRunsAsync();
+
+            if (_runs.Count > 0)
+            {
+                _runId = _runs[0].Id;
+                await LoadPayslipsAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load payslips: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loadingRuns = false;
+        }
+    }
+
+    private async Task OnRunChangedAsync(int runId)
+    {
+        _runId = runId;
+        await LoadPayslipsAsync();
+    }
+
+    private async Task LoadPayslipsAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _payslips = await PayrollService.GetPayslipsAsync(_runId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load payslips: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private bool FilterPayslip(Payslip payslip)
+    {
+        return string.IsNullOrWhiteSpace(_search)
+            || payslip.EmployeeName.Contains(_search, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string RunLabel(PayrollRun run) =>
+        $"{run.PeriodStart:MMM dd} - {run.PeriodEnd:MMM dd, yyyy} (paid {run.PayDate:MMM dd, yyyy})";
+
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+}

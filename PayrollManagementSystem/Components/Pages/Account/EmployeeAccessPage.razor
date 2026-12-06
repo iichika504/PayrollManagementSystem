@@ -1,0 +1,325 @@
+﻿@page "/accounts"
+@inject IEmployeeService EmployeeService
+@inject IAccountService Accounts
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Employee access - Payroll System</PageTitle>
+
+<PageHeader Title="Employee access" Subtitle="Create an account for an employee, hand them an access key, and reset passwords. Keys are single-use and expire." />
+
+<MudPaper Class="app-card" Elevation="0">
+
+    <div class="card-toolbar">
+        <div class="pill-tabs">
+            @foreach (string tab in Tabs)
+            {
+                <button type="button" class="@TabClass(tab)" @onclick="@(() => SetTab(tab))">
+                    @tab <span class="pill-count">@_rows.Count(r => InTab(r, tab))</span>
+                </button>
+            }
+        </div>
+
+        <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Immediate="true"
+                      Placeholder="Search name, ID or username" Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Class="pill-input" Style="max-width: 300px;" />
+    </div>
+
+    <MudTable Items="PageItems" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>Department</MudTh>
+            <MudTh>Username</MudTh>
+            <MudTh>Access</MudTh>
+            <MudTh>Last sign-in</MudTh>
+            <MudTh Style="text-align: right;">Actions</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Employee">
+                <div class="person-meta">
+                    <span class="person-name">@context.Employee.Lastname, @context.Employee.Firstname</span>
+                    <span class="person-sub">EMP-@context.Employee.Id.ToString("D4")@(context.Employee.IsActive ? "" : " · inactive")</span>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Department">@(context.Employee.Department?.Name ?? "-")</MudTd>
+            <MudTd DataLabel="Username">@(context.Info?.Username ?? "-")</MudTd>
+            <MudTd DataLabel="Access">
+                <span class="@StatusClass(context)">@StatusText(context)</span>
+            </MudTd>
+            <MudTd DataLabel="Last sign-in">@(context.Info?.LastLoginAt is { } at ? at.ToLocalTime().ToString("MMM dd, yyyy h:mm tt") : "-")</MudTd>
+            <MudTd DataLabel="Actions">
+                <div class="row-actions">
+                    @if (context.Info is null)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                                   Disabled="@(!context.Employee.IsActive)"
+                                   OnClick="@(() => InviteAsync(context))">
+                            Create account and key
+                        </MudButton>
+                    }
+                    else
+                    {
+                        @if (context.Info.Status != AccountStatus.Disabled)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.VpnKey" Size="Size.Small"
+                                           Title="@(context.Info.Status == AccountStatus.Active ? "Reset password (new key)" : "Issue a new key")"
+                                           OnClick="@(() => IssueKeyAsync(context))" />
+                        }
+                        @if (context.Info.HasOpenKey)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Cancel" Size="Size.Small"
+                                           Title="Revoke the open key" OnClick="@(() => RevokeAsync(context))" />
+                        }
+                        @if (context.Info.IsLocked)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.LockOpen" Size="Size.Small"
+                                           Title="Unlock" OnClick="@(() => UnlockAsync(context))" />
+                        }
+                        <MudIconButton Icon="@(context.Info.Status == AccountStatus.Disabled ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Block)"
+                                       Size="Size.Small"
+                                       Color="@(context.Info.Status == AccountStatus.Disabled ? Color.Success : Color.Error)"
+                                       Title="@(context.Info.Status == AccountStatus.Disabled ? "Enable account" : "Disable account")"
+                                       OnClick="@(() => ToggleDisabledAsync(context))" />
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.VpnKey" Size="Size.Large" />
+                <div class="empty-title">No employees here</div>
+                <div class="empty-sub">Try another filter.</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+
+    <DataPager Page="_page" PageChanged="OnPageChanged" PageSize="PageSize" TotalItems="_filtered.Count" />
+
+</MudPaper>
+
+@code {
+    private const int PageSize = 10;
+    private static readonly string[] Tabs = { "All", "No account", "Waiting", "Active", "Disabled" };
+
+    private sealed record Row(Employee Employee, EmployeeAccountInfo? Info);
+
+    [Parameter, SupplyParameterFromQuery(Name = "search")]
+    public string? SearchQuery { get; set; }
+
+    private List<Row> _rows = new();
+    private List<Row> _filtered = new();
+    private string _tab = "All";
+    private string _search = "";
+    private int _page = 1;
+    private bool _loading = true;
+
+    private IEnumerable<Row> PageItems => _filtered.Skip((_page - 1) * PageSize).Take(PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(SearchQuery))
+            _search = SearchQuery;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            List<Employee> employees = await EmployeeService.GetAllAsync();
+            Dictionary<int, EmployeeAccountInfo> accounts = await Accounts.GetEmployeeAccountsAsync();
+
+            _rows = employees
+                .Select(e => new Row(e, accounts.TryGetValue(e.Id, out EmployeeAccountInfo? info) ? info : null))
+                .ToList();
+
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load employees: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool InTab(Row row, string tab) => tab switch
+    {
+        "No account" => row.Info is null,
+        "Waiting" => row.Info is { Status: AccountStatus.PendingActivation },
+        "Active" => row.Info is { Status: AccountStatus.Active },
+        "Disabled" => row.Info is { Status: AccountStatus.Disabled },
+        _ => true
+    };
+
+    private void ApplyFilter()
+    {
+        IEnumerable<Row> query = _rows.Where(r => InTab(r, _tab));
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            string term = _search.Trim();
+
+            query = query.Where(r =>
+                r.Employee.Firstname.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || r.Employee.Lastname.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || $"EMP-{r.Employee.Id:D4}".Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (r.Info?.Username ?? "").Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _filtered = query.ToList();
+
+        int pageCount = Math.Max(1, (int)Math.Ceiling(_filtered.Count / (double)PageSize));
+        if (_page > pageCount)
+            _page = pageCount;
+    }
+
+    private string TabClass(string tab) => _tab == tab ? "pill-tab active" : "pill-tab";
+
+    private void SetTab(string tab)
+    {
+        _tab = tab;
+        _page = 1;
+        ApplyFilter();
+    }
+
+    private void OnSearchChanged(string value)
+    {
+        _search = value ?? "";
+        _page = 1;
+        ApplyFilter();
+    }
+
+    private void OnPageChanged(int page) => _page = page;
+
+    private static string StatusText(Row row)
+    {
+        if (row.Info is null) return "No account";
+        if (row.Info.Status == AccountStatus.Disabled) return "Disabled";
+        if (row.Info.IsLocked) return "Locked";
+        if (row.Info.Status == AccountStatus.PendingActivation)
+            return row.Info.HasOpenKey ? "Key issued" : "Key expired";
+
+        return "Active";
+    }
+
+    private static string StatusClass(Row row) => StatusText(row) switch
+    {
+        "Active" => "status-pill ok",
+        "Key issued" => "status-pill info",
+        "Key expired" or "Locked" => "status-pill warn",
+        "Disabled" => "status-pill danger",
+        _ => "status-pill off"
+    };
+
+    private async Task ShowKeyAsync(KeyIssueResult result)
+    {
+        var parameters = new DialogParameters<KeyDialog> { { x => x.Result, result } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = false };
+
+        var dialog = await DialogService.ShowAsync<KeyDialog>("Access key", parameters, options);
+        await dialog.Result;
+    }
+
+    private async Task InviteAsync(Row row)
+    {
+        KeyIssueResult result = await Accounts.InviteEmployeeAsync(row.Employee.Id);
+
+        if (!result.Success)
+        {
+            Snackbar.Add(result.Error, Severity.Warning);
+            return;
+        }
+
+        await LoadAsync();
+        await ShowKeyAsync(result);
+    }
+
+    private async Task IssueKeyAsync(Row row)
+    {
+        if (row.Info is null)
+            return;
+
+        bool reset = row.Info.Status == AccountStatus.Active;
+
+        if (reset)
+        {
+            bool? confirmed = await DialogService.ShowMessageBoxAsync(
+                "Reset password",
+                $"Issue a password reset key for {row.Employee.Firstname} {row.Employee.Lastname}? Their current password keeps working until they use the key.",
+                yesText: "Issue key", cancelText: "Cancel");
+
+            if (confirmed != true)
+                return;
+        }
+
+        KeyIssueResult result = await Accounts.IssueKeyAsync(row.Info.AccountId);
+
+        if (!result.Success)
+        {
+            Snackbar.Add(result.Error, Severity.Warning);
+            return;
+        }
+
+        await LoadAsync();
+        await ShowKeyAsync(result);
+    }
+
+    private async Task RevokeAsync(Row row)
+    {
+        if (row.Info is null)
+            return;
+
+        await Report(await Accounts.RevokeKeysAsync(row.Info.AccountId), "Key revoked.");
+    }
+
+    private async Task UnlockAsync(Row row)
+    {
+        if (row.Info is null)
+            return;
+
+        await Report(await Accounts.UnlockAsync(row.Info.AccountId), "Account unlocked.");
+    }
+
+    private async Task ToggleDisabledAsync(Row row)
+    {
+        if (row.Info is null)
+            return;
+
+        bool disable = row.Info.Status != AccountStatus.Disabled;
+
+        if (disable)
+        {
+            bool? confirmed = await DialogService.ShowMessageBoxAsync(
+                "Disable account",
+                $"Disable the account of {row.Employee.Firstname} {row.Employee.Lastname}? They will be signed out and cannot sign in.",
+                yesText: "Disable", cancelText: "Cancel");
+
+            if (confirmed != true)
+                return;
+        }
+
+        await Report(await Accounts.SetDisabledAsync(row.Info.AccountId, disable), disable ? "Account disabled." : "Account enabled.");
+    }
+
+    private async Task Report(string? error, string success)
+    {
+        if (error is not null)
+        {
+            Snackbar.Add(error, Severity.Warning);
+            return;
+        }
+
+        Snackbar.Add(success, Severity.Success);
+        await LoadAsync();
+    }
+}

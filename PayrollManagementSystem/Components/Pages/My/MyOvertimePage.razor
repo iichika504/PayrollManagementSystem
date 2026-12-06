@@ -1,0 +1,147 @@
+﻿@page "/my/overtime"
+@inject IOvertimeService Overtime
+@inject UserSession Session
+@inject ISnackbar Snackbar
+
+<PageTitle>My overtime - Payroll System</PageTitle>
+
+<PageHeader Title="My overtime" Subtitle="Request overtime for approval. Once approved it is added to your next payroll automatically." />
+
+@if (Session.EmployeeId is null)
+{
+    <MudAlert Severity="Severity.Info">Your account is not linked to an employee record. Please contact HR.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" lg="5">
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <h2 class="section-title mb-3">Request overtime</h2>
+
+                <div class="picker-box wide mb-3">
+                    <MudDatePicker @bind-Date="_date" Label="Date worked" Variant="Variant.Outlined" />
+                </div>
+
+                <MudNumericField T="decimal" @bind-Value="_hours" Label="Hours" Variant="Variant.Outlined"
+                                 Min="0.5m" Max="12m" Step="0.5m" HelperText="In steps of half an hour." Class="mb-3" />
+
+                <MudTextField @bind-Value="_reason" Label="Reason" Variant="Variant.Outlined" Lines="3" MaxLength="300" Class="mb-3" />
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="_saving">
+                    Submit request
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" lg="7">
+            <MudPaper Class="app-card" Elevation="0">
+                <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+                    <HeaderContent>
+                        <MudTh>Date</MudTh>
+                        <MudTh Style="text-align: right;">Hours</MudTh>
+                        <MudTh Style="text-align: right;">Pay</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Note</MudTh>
+                        <MudTh Style="text-align: right;">Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Date">@context.Date.ToString("MMM dd, yyyy")</MudTd>
+                        <MudTd DataLabel="Hours" Style="text-align: right;">@context.Hours.ToString("0.#")</MudTd>
+                        <MudTd DataLabel="Pay" Style="text-align: right;">@(context.Status == RequestStatus.Approved ? $"₱{context.Amount:N2}" : "-")</MudTd>
+                        <MudTd DataLabel="Status"><span class="@StatusUi.Pill(context.Status)">@context.Status</span></MudTd>
+                        <MudTd DataLabel="Note">@context.DecisionNote</MudTd>
+                        <MudTd DataLabel="Actions">
+                            <div class="row-actions">
+                                @if (context.Status == RequestStatus.Pending)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => CancelAsync(context.Id))">Cancel</MudButton>
+                                }
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.MoreTime" Size="Size.Large" />
+                            <div class="empty-title">No overtime requests yet</div>
+                        </div>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private List<OvertimeRow> _items = new();
+    private DateTime? _date = DateTime.Today;
+    private decimal _hours = 1m;
+    private string _reason = "";
+    private bool _loading = true;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _items = await Overtime.GetMineAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load your requests: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_date is null)
+        {
+            Snackbar.Add("Choose the date you worked overtime.", Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+
+        try
+        {
+            string? error = await Overtime.RequestAsync(_date.Value, _hours, _reason);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Your overtime request was submitted.", Severity.Success);
+            _reason = "";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not submit: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelAsync(int id)
+    {
+        string? error = await Overtime.CancelMineAsync(id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Request cancelled.", Severity.Success);
+
+        await LoadAsync();
+    }
+}

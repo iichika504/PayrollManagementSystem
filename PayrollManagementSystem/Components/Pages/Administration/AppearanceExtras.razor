@@ -1,0 +1,59 @@
+﻿<MudPaper Class="app-card pa-5" Elevation="0">
+    <h2 class="section-title mb-3">Interface options</h2>
+
+    <div class="field-label">Text size: @Draft.FontScale%</div>
+    <input type="range" class="range-input" min="90" max="120" step="5" value="@Draft.FontScale" @oninput="OnScale" />
+
+    <div class="field-label mt-4">Card style</div>
+    <div class="pill-tabs mb-4">
+        <button type="button" class="@Pill(Draft.CardStyle == 0)" @onclick="@(() => SetCard(0))">Soft shadow</button>
+        <button type="button" class="@Pill(Draft.CardStyle == 1)" @onclick="@(() => SetCard(1))">Outlined</button>
+        <button type="button" class="@Pill(Draft.CardStyle == 2)" @onclick="@(() => SetCard(2))">Flat</button>
+    </div>
+
+    <div class="field-label">Sidebar style</div>
+    <div class="pill-tabs mb-4">
+        <button type="button" class="@Pill(Draft.SidebarStyle == 0)" @onclick="@(() => SetSidebar(0))">Floating</button>
+        <button type="button" class="@Pill(Draft.SidebarStyle == 1)" @onclick="@(() => SetSidebar(1))">Flat</button>
+    </div>
+
+    <MudTextField T="string" Value="Draft.LoginMessage" ValueChanged="OnMessage" Immediate="true"
+                  Label="Message on the sign-in page" Variant="Variant.Outlined" MaxLength="150"
+                  HelperText="For example a welcome line or a reminder. Leave empty for none." />
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired]
+    public PayrollSettings Draft { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    private static string Pill(bool active) => active ? "pill-tab active" : "pill-tab";
+
+    private async Task OnScale(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int value))
+            Draft.FontScale = Math.Clamp(value, 90, 120);
+
+        await Changed.InvokeAsync();
+    }
+
+    private async Task SetCard(int style)
+    {
+        Draft.CardStyle = style;
+        await Changed.InvokeAsync();
+    }
+
+    private async Task SetSidebar(int style)
+    {
+        Draft.SidebarStyle = style;
+        await Changed.InvokeAsync();
+    }
+
+    private async Task OnMessage(string value)
+    {
+        Draft.LoginMessage = value ?? "";
+        await Changed.InvokeAsync();
+    }
+}

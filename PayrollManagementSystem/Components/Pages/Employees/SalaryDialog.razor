@@ -1,0 +1,157 @@
+﻿@inject ISalaryHistoryService SalaryService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.h6">@Employee.Lastname, @Employee.Firstname</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+            Current rate: @_currentText
+        </MudText>
+
+        <MudText Typo="Typo.subtitle2" Class="mb-2">Record a rate change</MudText>
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="PayType"
+                           @bind-Value="_payType"
+                           Label="Pay Type"
+                           Variant="Variant.Outlined">
+                    <MudSelectItem T="PayType" Value="PayType.Monthly">Monthly salary</MudSelectItem>
+                    <MudSelectItem T="PayType" Value="PayType.Daily">Daily rate</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="decimal"
+                                 @bind-Value="_rate"
+                                 Label="New rate"
+                                 Variant="Variant.Outlined"
+                                 Min="0m"
+                                 Format="N2"
+                                 HideSpinButtons="true"
+                                 Adornment="Adornment.Start"
+                                 AdornmentText="₱" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_effectiveDate"
+                               Label="Effective date"
+                               Variant="Variant.Outlined"
+                               Editable="true" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_reason"
+                              Label="Reason (e.g. Annual raise)"
+                              Variant="Variant.Outlined"
+                              MaxLength="250" />
+            </MudItem>
+        </MudGrid>
+
+        <MudButton Class="mt-3"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="SaveAsync"
+                   Disabled="_saving">
+            Save Change
+        </MudButton>
+
+        <MudDivider Class="my-4" />
+
+        <MudText Typo="Typo.subtitle2" Class="mb-2">History</MudText>
+        <MudTable Items="_history" Dense="true" Hover="true">
+            <HeaderContent>
+                <MudTh>Effective</MudTh>
+                <MudTh>Type</MudTh>
+                <MudTh>Rate</MudTh>
+                <MudTh>Reason</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Effective">
+                    @context.EffectiveDate.ToString("MMM dd, yyyy")
+                    @if (context.EffectiveDate > DateTime.Today)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Info">Scheduled</MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Type">@context.PayType</MudTd>
+                <MudTd DataLabel="Rate">₱@context.Rate.ToString("N2")</MudTd>
+                <MudTd DataLabel="Reason">@context.Reason</MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>No changes recorded yet. The first change will also save the current rate as the starting point.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Employee Employee { get; set; } = new();
+
+    private List<SalaryHistory> _history = new();
+    private string _currentText = "";
+    private PayType _payType;
+    private decimal _rate;
+    private DateTime? _effectiveDate = DateTime.Today;
+    private string _reason = "";
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _payType = Employee.PayType;
+        _rate = Employee.BasicSalary;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _history = await SalaryService.GetByEmployeeAsync(Employee.Id);
+
+        // History is newest first, so the first row dated today or earlier is the current rate.
+        var current = _history.FirstOrDefault(h => h.EffectiveDate <= DateTime.Today);
+
+        _currentText = current is null
+            ? Describe(Employee.PayType, Employee.BasicSalary)
+            : Describe(current.PayType, current.Rate);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+
+        try
+        {
+            string? error = await SalaryService.ChangeSalaryAsync(
+                Employee.Id, _payType, _rate, _effectiveDate ?? DateTime.Today, _reason);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Rate change saved.", Severity.Success);
+            _reason = "";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Close() => MudDialog.Close();
+
+    private static string Describe(PayType payType, decimal rate) =>
+        $"₱{rate:N2} {(payType == PayType.Daily ? "per day" : "per month")}";
+}

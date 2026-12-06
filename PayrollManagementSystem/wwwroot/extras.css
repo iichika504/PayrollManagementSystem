@@ -1,0 +1,74 @@
+﻿/* ===== Date picker pop-up fix: never narrower than a calendar ===== */
+.mud-picker-popover-paper {
+    max-width: none !important;
+    min-width: 330px;
+}
+
+.mud-popover:has(.mud-picker-content) {
+    max-width: none !important;
+    min-width: 330px;
+}
+
+.picker-box {
+    width: 190px;
+    max-width: 100%;
+}
+
+    .picker-box.wide {
+        width: 100%;
+    }
+
+/* ===== Interface options ===== */
+html {
+    font-size: calc(100% * var(--font-scale, 1));
+}
+
+.cards-outlined .app-card,
+.cards-outlined .mud-paper.mud-elevation-1 {
+    box-shadow: none;
+    border-width: 1.5px;
+}
+
+.cards-flat .app-card,
+.cards-flat .mud-paper.mud-elevation-1 {
+    box-shadow: none;
+    border-color: transparent;
+}
+
+.app-shell.sidebar-flat {
+    gap: 10px;
+}
+
+.sidebar-flat .app-sidebar {
+    border-radius: var(--app-radius);
+    box-shadow: none;
+}
+
+.sidebar-flat .app-topbar {
+    border-radius: var(--app-radius);
+    box-shadow: none;
+}
+
+.range-input {
+    width: 100%;
+    accent-color: var(--mud-palette-primary);
+}
+
+/* ===== Download link that looks like a button ===== */
+.link-button {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--mud-palette-primary);
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+    .link-button:hover {
+        border-color: var(--mud-palette-primary);
+        background: color-mix(in srgb, var(--mud-palette-primary) 8%, transparent);
+    }

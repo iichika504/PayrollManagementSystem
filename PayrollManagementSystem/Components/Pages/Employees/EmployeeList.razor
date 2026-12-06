@@ -1,0 +1,283 @@
+﻿@page "/employees"
+@inject IEmployeeService EmployeeService
+@inject ISalaryHistoryService SalaryHistoryService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Employees - Payroll System</PageTitle>
+
+<PageHeader Title="Employees" Subtitle="Your team, their pay rates and pay items in one place.">
+    <Actions>
+        <Gate Permission="@Permissions.EmployeesManage">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       Href="/employees/create">
+                Add employee
+            </MudButton>
+        </Gate>
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="app-card" Elevation="0">
+
+    <div class="card-toolbar">
+        <div class="pill-tabs">
+            <button type="button" class="@TabClass("all")" @onclick="@(() => SetTab("all"))">
+                All <span class="pill-count">@_employees.Count</span>
+            </button>
+            <button type="button" class="@TabClass("active")" @onclick="@(() => SetTab("active"))">
+                Active <span class="pill-count">@_employees.Count(e => e.IsActive)</span>
+            </button>
+            <button type="button" class="@TabClass("inactive")" @onclick="@(() => SetTab("inactive"))">
+                Inactive <span class="pill-count">@_employees.Count(e => !e.IsActive)</span>
+            </button>
+        </div>
+
+        <MudTextField T="string"
+                      Value="_search"
+                      ValueChanged="OnSearchChanged"
+                      Immediate="true"
+                      Placeholder="Search name, position or email"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Class="pill-input"
+                      Style="max-width: 320px;" />
+    </div>
+
+    <MudTable Items="PageItems" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>Position</MudTh>
+            <MudTh>Department</MudTh>
+            <MudTh>Phone</MudTh>
+            <MudTh>Rate</MudTh>
+            <MudTh>Hired</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh Style="text-align: right;">Actions</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Employee">
+                <div class="person-cell">
+                    <MudAvatar Size="Size.Small" Style="@UiHelper.AvatarStyle(context.Lastname + context.Firstname)">
+                        @UiHelper.Initials(context.Firstname, context.Lastname)
+                    </MudAvatar>
+                    <div class="person-meta">
+                        <span class="person-name">@context.Lastname, @context.Firstname</span>
+                        <span class="person-sub">@(string.IsNullOrWhiteSpace(context.Email) ? "No email" : context.Email)</span>
+                    </div>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Position">@(string.IsNullOrWhiteSpace(context.Position) ? "-" : context.Position)</MudTd>
+            <MudTd DataLabel="Department">@(context.Department?.Name ?? "-")</MudTd>
+            <MudTd DataLabel="Phone">@context.Phonenumber</MudTd>
+            <MudTd DataLabel="Rate">
+                ₱@context.BasicSalary.ToString("N2")
+                <span class="rate-unit">@(context.PayType == PayType.Daily ? "/day" : "/mo")</span>
+            </MudTd>
+            <MudTd DataLabel="Hired">@context.DateHired.ToString("MMM dd, yyyy")</MudTd>
+            <MudTd DataLabel="Status">
+                <span class="@(context.IsActive ? "status-pill ok" : "status-pill off")">@(context.IsActive ? "Active" : "Inactive")</span>
+            </MudTd>
+            <MudTd DataLabel="Actions">
+                <div class="row-actions">
+                    <Gate Permission="@Permissions.EmployeesManage">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                       Size="Size.Small"
+                                       Title="Edit"
+                                       Href="@($"/employees/edit/{context.Id}")" />
+                    </Gate>
+                    <Gate Permission="@Permissions.SalaryManage">
+                        <MudIconButton Icon="@Icons.Material.Filled.TrendingUp"
+                                       Size="Size.Small"
+                                       Title="Salary history / raise"
+                                       OnClick="@(() => OpenSalaryAsync(context))" />
+                    </Gate>
+                    <Gate Permission="@Permissions.PayItemsManage">
+                        <MudIconButton Icon="@Icons.Material.Filled.AttachMoney"
+                                       Size="Size.Small"
+                                       Title="Allowances, bonuses and deductions"
+                                       OnClick="@(() => OpenPayItemsAsync(context))" />
+                    </Gate>
+                    <Gate Permission="@Permissions.AccountsInvite">
+                        <MudIconButton Icon="@Icons.Material.Filled.VpnKey"
+                                       Size="Size.Small"
+                                       Title="Account access"
+                                       Href="@AccessLink(context)" />
+                    </Gate>
+                    <Gate Permission="@Permissions.EmployeesManage">
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                       Size="Size.Small"
+                                       Color="Color.Error"
+                                       Title="Delete"
+                                       OnClick="@(() => DeleteAsync(context))" />
+                    </Gate>
+                </div>
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.PeopleOutline" Size="Size.Large" />
+                <div class="empty-title">No employees found</div>
+                <div class="empty-sub">Try another filter or add a new employee.</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+
+    <DataPager Page="_page" PageChanged="OnPageChanged" PageSize="PageSize" TotalItems="_filtered.Count" />
+
+</MudPaper>
+
+@code {
+    private const int PageSize = 10;
+
+    private List<Employee> _employees = new();
+    private List<Employee> _filtered = new();
+    private string _tab = "all";
+    private string _search = "";
+    private int _page = 1;
+    private bool _loading = true;
+
+    private IEnumerable<Employee> PageItems =>
+        _filtered.Skip((_page - 1) * PageSize).Take(PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            await SalaryHistoryService.SyncCurrentRatesAsync();
+            _employees = await EmployeeService.GetAllAsync();
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load employees: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        IEnumerable<Employee> query = _employees;
+
+        if (_tab == "active")
+            query = query.Where(e => e.IsActive);
+        else if (_tab == "inactive")
+            query = query.Where(e => !e.IsActive);
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            string term = _search.Trim();
+
+            query = query.Where(e =>
+                e.Firstname.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || e.Lastname.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || e.Position.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || e.Email.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (e.Department?.Name ?? "").Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _filtered = query.ToList();
+
+        int pageCount = Math.Max(1, (int)Math.Ceiling(_filtered.Count / (double)PageSize));
+        if (_page > pageCount)
+            _page = pageCount;
+    }
+
+    private static string AccessLink(Employee employee) =>
+        "/accounts?search=" + $"EMP-{employee.Id:D4}";
+
+    private string TabClass(string tab) => _tab == tab ? "pill-tab active" : "pill-tab";
+
+    private void SetTab(string tab)
+    {
+        _tab = tab;
+        _page = 1;
+        ApplyFilter();
+    }
+
+    private void OnSearchChanged(string value)
+    {
+        _search = value ?? "";
+        _page = 1;
+        ApplyFilter();
+    }
+
+    private void OnPageChanged(int page) => _page = page;
+
+    private async Task DeleteAsync(Employee employee)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Employee",
+            $"Are you sure you want to delete {employee.Firstname} {employee.Lastname}? Their sign-in account will be deleted too.",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        try
+        {
+            await EmployeeService.DeleteAsync(employee.Id);
+            Snackbar.Add("Employee deleted.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+        catch (Exception)
+        {
+            Snackbar.Add("Cannot delete: this employee has attendance or payroll records. Set them to inactive instead.", Severity.Warning);
+        }
+    }
+
+    private async Task OpenSalaryAsync(Employee employee)
+    {
+        var parameters = new DialogParameters<SalaryDialog>
+        {
+            { x => x.Employee, employee }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Medium,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<SalaryDialog>("Salary History", parameters, options);
+        await dialog.Result;
+
+        await LoadAsync();
+    }
+
+    private async Task OpenPayItemsAsync(Employee employee)
+    {
+        var parameters = new DialogParameters<EmployeePayItemsDialog>
+        {
+            { x => x.Employee, employee }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        await DialogService.ShowAsync<EmployeePayItemsDialog>("Pay Items", parameters, options);
+    }
+}

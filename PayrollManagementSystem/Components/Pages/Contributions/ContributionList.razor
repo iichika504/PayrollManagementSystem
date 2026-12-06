@@ -1,0 +1,89 @@
+﻿@page "/contributions"
+@using PayrollManagementSystem.Helpers
+@inject IEmployeeService EmployeeService
+@inject ISnackbar Snackbar
+@inject IPayrollSettingsService SettingsService
+@inject ISalaryHistoryService SalaryHistoryService
+
+<PageTitle>Contributions - Payroll System</PageTitle>
+
+<PageHeader Title="Contributions" Subtitle="Monthly SSS, PhilHealth, Pag-IBIG and withholding tax for active employees." />
+
+<MudPaper Class="pa-4" Elevation="1">
+    <MudTable Items="_rows" Loading="_loading" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>Basic Salary</MudTh>
+            <MudTh>SSS</MudTh>
+            <MudTh>PhilHealth</MudTh>
+            <MudTh>Pag-IBIG</MudTh>
+            <MudTh>Withholding Tax</MudTh>
+            <MudTh>Total Deductions</MudTh>
+            <MudTh>Net (basic)</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Employee">@context.Employee.Lastname, @context.Employee.Firstname</MudTd>
+            <MudTd DataLabel="Basic Salary">@Peso(context.Employee.BasicSalary)</MudTd>
+            <MudTd DataLabel="SSS">@Peso(context.Result.SssEmployee)</MudTd>
+            <MudTd DataLabel="PhilHealth">@Peso(context.Result.PhilHealthEmployee)</MudTd>
+            <MudTd DataLabel="Pag-IBIG">@Peso(context.Result.PagIbigEmployee)</MudTd>
+            <MudTd DataLabel="Withholding Tax">@Peso(context.Result.WithholdingTax)</MudTd>
+            <MudTd DataLabel="Total Deductions">@Peso(context.Result.TotalDeductions)</MudTd>
+            <MudTd DataLabel="Net (basic)">@Peso(context.Employee.BasicSalary - context.Result.TotalDeductions)</MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <MudText>No active employees.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+
+    <MudDivider Class="my-4" />
+
+    <MudStack Spacing="1">
+        <MudText>
+            <b>Total employee deductions:</b>
+            @Peso(_rows.Sum(r => r.Result.TotalDeductions))
+        </MudText>
+        <MudText>
+            <b>Total employer share (SSS + PhilHealth + Pag-IBIG):</b>
+            @Peso(_rows.Sum(r => r.Result.SssEmployer + r.Result.PhilHealthEmployer + r.Result.PagIbigEmployer))
+        </MudText>
+    </MudStack>
+</MudPaper>
+
+@code {
+    private record Row(Employee Employee, decimal Monthly, ContributionResult Result);
+
+    private List<Row> _rows = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await SalaryHistoryService.SyncCurrentRatesAsync();
+
+            var settings = await SettingsService.GetAsync();
+            var employees = await EmployeeService.GetAllAsync();
+
+            _rows = employees
+                .Where(e => e.IsActive)
+                .Select(e =>
+                {
+                    decimal monthly = RateConverter.ToMonthlyEquivalent(e.PayType, e.BasicSalary, settings);
+                    return new Row(e, monthly, ContributionCalculator.Compute(monthly));
+                })
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load employees: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+}

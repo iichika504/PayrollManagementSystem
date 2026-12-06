@@ -1,0 +1,332 @@
+﻿@page "/payroll/{Id:int}"
+@inject IPayrollService PayrollService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Payroll Run - Payroll System</PageTitle>
+
+@if (_loading)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else if (_run is null)
+{
+    <MudAlert Severity="Severity.Warning">Payroll run not found.</MudAlert>
+}
+else
+{
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4" Style="flex-wrap: wrap;">
+        <div>
+            <MudText Typo="Typo.h4">Payroll Run</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                @_run.PeriodStart.ToString("MMM dd, yyyy") to @_run.PeriodEnd.ToString("MMM dd, yyyy")
+                | Pay date @_run.PayDate.ToString("MMM dd, yyyy")
+            </MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">@ComputedText</MudText>
+            @if (PaymentText.Length > 0)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Success">@PaymentText</MudText>
+            }
+        </div>
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Style="flex-wrap: wrap;">
+            <MudChip T="string"
+                     Color="@(_run.Status == PayrollStatus.Finalized ? Color.Success : Color.Warning)">
+                @_run.Status
+            </MudChip>
+
+            @if (_run.Status == PayrollStatus.Finalized)
+            {
+                <MudChip T="string"
+                         Color="@(_run.PaidAt.HasValue ? Color.Info : Color.Default)">
+                    @(_run.PaidAt.HasValue ? "Paid" : "Unpaid")
+                </MudChip>
+            }
+
+            @if (_run.Status == PayrollStatus.Draft)
+            {
+                <Gate Permission="@Permissions.PayrollProcess">
+                    <MudButton Variant="Variant.Outlined" OnClick="RecomputeAsync">Recompute</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="FinalizeAsync">Finalize</MudButton>
+                </Gate>
+            }
+            else
+            {
+                <Gate Permission="@Permissions.PayslipsView">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Print"
+                               Href="@($"/payslips/print/{_run.Id}")"
+                               Target="_blank">
+                        Print all payslips
+                    </MudButton>
+                </Gate>
+
+                @if (_run.PaidAt.HasValue)
+                {
+                    <Gate Permission="@Permissions.PayrollPay">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" OnClick="MarkUnpaidAsync">Mark as unpaid</MudButton>
+                    </Gate>
+                }
+                else
+                {
+                    <Gate Permission="@Permissions.PayrollPay">
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="MarkPaidAsync">Mark as paid</MudButton>
+                    </Gate>
+                    <Gate Permission="@Permissions.PayrollProcess">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning" OnClick="ReopenAsync">Reopen</MudButton>
+                    </Gate>
+                }
+            }
+
+            <MudButton Variant="Variant.Text" Href="/payroll">Back</MudButton>
+        </MudStack>
+    </MudStack>
+
+    @if (_run.Status == PayrollStatus.Draft)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            Draft. Review the figures, then Finalize. If you changed attendance, rates or pay items since the
+            time shown above, click Recompute first.
+            Note: monthly-paid employees are paid in full unless Absent or Half Day is recorded.
+            A missing attendance record is not treated as an absence.
+        </MudAlert>
+    }
+
+    @if (NegativeNames.Count > 0)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">
+            Negative net pay: @string.Join("; ", NegativeNames). Review their deductions, then recompute.
+            A run with negative net pay cannot be finalized.
+        </MudAlert>
+    }
+
+    <MudPaper Class="pa-4" Elevation="1">
+        <MudTable Items="_payslips" Hover="true" Striped="true" Dense="true">
+            <HeaderContent>
+                <MudTh>Employee</MudTh>
+                <MudTh>Rate</MudTh>
+                <MudTh>Gross</MudTh>
+                <MudTh>Absences / Lates</MudTh>
+                <MudTh>Contributions</MudTh>
+                <MudTh>Tax</MudTh>
+                <MudTh>Other Deductions</MudTh>
+                <MudTh>Net Pay</MudTh>
+                <MudTh>Actions</MudTh>
+            </HeaderContent>
+
+            <RowTemplate>
+                <MudTd DataLabel="Employee">@context.EmployeeName</MudTd>
+                <MudTd DataLabel="Rate">@Peso(context.Rate) @(context.PayType == PayType.Daily ? "/day" : "/mo")</MudTd>
+                <MudTd DataLabel="Gross">@Peso(context.GrossPay)</MudTd>
+                <MudTd DataLabel="Absences / Lates">@Peso(LineTotal(context, PayslipCodes.Absent, PayslipCodes.Late))</MudTd>
+                <MudTd DataLabel="Contributions">@Peso(LineTotal(context, PayslipCodes.Sss, PayslipCodes.PhilHealth, PayslipCodes.PagIbig))</MudTd>
+                <MudTd DataLabel="Tax">@Peso(LineTotal(context, PayslipCodes.Tax))</MudTd>
+                <MudTd DataLabel="Other Deductions">@Peso(LineTotal(context, PayslipCodes.Deduction))</MudTd>
+                <MudTd DataLabel="Net Pay">
+                    <span style="@(context.NetPay < 0 ? "color: var(--mud-palette-error); font-weight: 600;" : "font-weight: 600;")">
+                        @Peso(context.NetPay)
+                    </span>
+                </MudTd>
+                <MudTd DataLabel="Actions">
+                    @if (_run.Status == PayrollStatus.Finalized)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.Receipt"
+                                       Size="Size.Small"
+                                       Title="View payslip"
+                                       Href="@($"/payslips/{context.Id}")" />
+                    }
+                </MudTd>
+            </RowTemplate>
+
+            <NoRecordsContent>
+                <MudText>No payslips. There were no active employees for this period.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+
+        <MudDivider Class="my-4" />
+
+        <MudStack Spacing="1">
+            <MudText><b>Total gross pay:</b> @Peso(_payslips.Sum(p => p.GrossPay))</MudText>
+            <MudText><b>Total deductions:</b> @Peso(_payslips.Sum(p => p.TotalDeductions))</MudText>
+            <MudText><b>Total net pay:</b> @Peso(_payslips.Sum(p => p.NetPay))</MudText>
+            <MudText Color="Color.Secondary">
+                Employer share (SSS + PhilHealth + Pag-IBIG):
+                @Peso(_payslips.Sum(p => p.EmployerSss + p.EmployerPhilHealth + p.EmployerPagIbig))
+            </MudText>
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private PayrollRun? _run;
+    private List<Payslip> _payslips = new();
+    private bool _loading = true;
+
+    private string ComputedText =>
+        _run?.ComputedAt is { } at
+            ? $"Computed {at:MMM dd, yyyy h:mm tt}"
+            : "Not computed yet";
+
+    private string PaymentText
+    {
+        get
+        {
+            if (_run is null || !_run.PaidAt.HasValue)
+                return "";
+
+            string text = $"Paid on {_run.PaidAt.Value:MMM dd, yyyy}";
+
+            if (!string.IsNullOrWhiteSpace(_run.PaymentMethod))
+                text += $" via {_run.PaymentMethod}";
+
+            if (!string.IsNullOrWhiteSpace(_run.PaymentReference))
+                text += $" (Ref: {_run.PaymentReference})";
+
+            return text;
+        }
+    }
+
+    private List<string> NegativeNames =>
+        _payslips.Where(p => p.NetPay < 0).Select(p => p.EmployeeName).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _run = await PayrollService.GetRunAsync(Id);
+            _payslips = await PayrollService.GetPayslipsAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load payroll: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task RecomputeAsync()
+    {
+        try
+        {
+            string? error = await PayrollService.ComputeAsync(Id);
+
+            if (error is not null)
+                Snackbar.Add(error, Severity.Warning);
+            else
+                Snackbar.Add("Payroll recomputed.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not recompute: {ex.Message}", Severity.Error);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task FinalizeAsync()
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Finalize Payroll",
+            "Finalize this payroll? Payslips will be issued from it and its figures will be locked.",
+            yesText: "Finalize",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await PayrollService.FinalizeAsync(Id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Payroll finalized.", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task ReopenAsync()
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Reopen Payroll",
+            "Reopen this payroll as a draft? Use this only to correct a mistake before payment. Payslips already printed or given out will no longer match.",
+            yesText: "Reopen",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await PayrollService.ReopenAsync(Id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Payroll reopened as a draft.", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task MarkPaidAsync()
+    {
+        var parameters = new DialogParameters<MarkPaidDialog>
+        {
+            { x => x.RunId, Id }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<MarkPaidDialog>("Mark Payroll as Paid", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        Snackbar.Add("Payroll marked as paid.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task MarkUnpaidAsync()
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Mark as Unpaid",
+            "Remove the payment record from this payroll? Use this only if it was marked as paid by mistake.",
+            yesText: "Mark as unpaid",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await PayrollService.MarkUnpaidAsync(Id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Payroll marked as unpaid.", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    // Adds up the payslip lines that carry any of the given codes.
+    private static decimal LineTotal(Payslip payslip, params string[] codes)
+    {
+        return payslip.Lines
+            .Where(l => codes.Contains(l.Code))
+            .Sum(l => l.Amount);
+    }
+
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+}

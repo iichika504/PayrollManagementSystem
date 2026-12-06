@@ -1,0 +1,129 @@
+﻿@page "/account/login"
+@layout AccountLayout
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.AspNetCore.Http
+@inject IAccountService Accounts
+@inject IPermissionService PermissionSvc
+@inject NavigationManager Navigation
+@inject SystemState SystemState
+
+<PageTitle>Sign in</PageTitle>
+
+<AuthBrand Subtitle="Sign in to continue" />
+@if (SystemState.Maintenance)
+{
+    <div class="auth-alert error" role="status">
+        <strong>System under maintenance.</strong>
+        @(string.IsNullOrWhiteSpace(SystemState.Message) ? "Only the administrator can sign in right now." : SystemState.Message)
+    </div>
+}
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="auth-alert error" role="alert">@_error</div>
+}
+
+<EditForm Model="Input" FormName="login" OnValidSubmit="SignInAsync" method="post" class="auth-form">
+    <DataAnnotationsValidator />
+
+    <label class="auth-label" for="username">Username</label>
+    <InputText id="username" @bind-Value="Input.Username" class="auth-input" autocomplete="username" autofocus />
+    <ValidationMessage For="() => Input.Username" class="auth-error" />
+
+    <label class="auth-label" for="password">Password</label>
+    <div class="auth-field">
+        <InputText id="password" type="password" @bind-Value="Input.Password" class="auth-input has-toggle" autocomplete="current-password" />
+        <PasswordToggle />
+    </div>
+    <ValidationMessage For="() => Input.Password" class="auth-error" />
+
+    <button type="submit" class="auth-button">Sign in</button>
+</EditForm>
+
+<div class="auth-links">
+    <a href="/account/activate">Have an access key? Activate your account or reset your password</a>
+    <span>Forgot your password? Ask HR or the administrator for a new access key.</span>
+</div>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private LoginInput Input { get; set; } = new();
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    private string? ReturnUrl { get; set; }
+
+    private string _error = "";
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+    }
+
+    private async Task SignInAsync()
+    {
+        string? ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+        LoginResult result = await Accounts.ValidateLoginAsync(Input.Username, Input.Password, ip);
+
+        if (!result.Success || result.Account is null)
+        {
+            _error = result.Error;
+            Input.Password = "";
+            return;
+        }
+
+        if (SystemState.Maintenance && !PermissionSvc.IsGranted(result.Account.Role, Permissions.SystemSecurity))
+        {
+            _error = "The system is under maintenance. Please try again later.";
+            Input.Password = "";
+            return;
+        }
+
+        int hours = await Accounts.GetSessionHoursAsync();
+
+        var properties = new AuthenticationProperties
+        {
+            IsPersistent = false,
+            AllowRefresh = false,
+            ExpiresUtc = DateTimeOffset.UtcNow.AddHours(hours)
+        };
+
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            Accounts.CreatePrincipal(result.Account),
+            properties);
+
+        AppRole role = result.Account.Role;
+        string home = HomePaths.Resolve(permission => PermissionSvc.IsGranted(role, permission));
+
+        Navigation.NavigateTo(TargetAfterSignIn(home), forceLoad: true);
+    }
+
+    // Only local paths are accepted, so a crafted link cannot send the user to another site.
+    private string TargetAfterSignIn(string home)
+    {
+        string? url = ReturnUrl;
+
+        bool safe = !string.IsNullOrEmpty(url)
+            && url != "/"
+            && url.StartsWith('/')
+            && !url.StartsWith("//")
+            && !url.StartsWith("/\\")
+            && !url.StartsWith("/account", StringComparison.OrdinalIgnoreCase);
+
+        return safe ? url! : home;
+    }
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Enter your username.")]
+        public string Username { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter your password.")]
+        public string Password { get; set; } = "";
+    }
+}

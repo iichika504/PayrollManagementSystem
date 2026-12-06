@@ -1,0 +1,325 @@
+﻿@page "/leave"
+@inject ILeaveService Leave
+@inject IDialogService DialogService
+@inject UserSession Session
+@inject ISnackbar Snackbar
+
+<PageTitle>Leave - Payroll System</PageTitle>
+
+<PageHeader Title="Leave" Subtitle="Decide leave requests, set each employee's yearly balance and manage leave types." />
+
+<div class="pill-tabs mb-3">
+    <button type="button" class="@TabClass("requests")" @onclick="@(() => SetTab("requests"))">Requests</button>
+    @if (Session.Can(Permissions.LeaveManage))
+    {
+        <button type="button" class="@TabClass("balances")" @onclick="@(() => SetTab("balances"))">Balances</button>
+        <button type="button" class="@TabClass("types")" @onclick="@(() => SetTab("types"))">Types</button>
+    }
+</div>
+
+@if (_tab == "requests")
+{
+    <MudPaper Class="app-card" Elevation="0">
+        <div class="card-toolbar">
+            <div class="pill-tabs">
+                @foreach (string name in StatusTabs)
+                {
+                    <button type="button" class="@StatusClass(name)" @onclick="@(() => SetStatus(name))">@name</button>
+                }
+            </div>
+        </div>
+
+        <MudTable Items="_requests" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+            <HeaderContent>
+                <MudTh>Employee</MudTh>
+                <MudTh>Type</MudTh>
+                <MudTh>Dates</MudTh>
+                <MudTh Style="text-align: right;">Days</MudTh>
+                <MudTh>Reason</MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh Style="text-align: right;">Actions</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Employee">
+                    <div class="person-meta">
+                        <span class="person-name">@context.EmployeeName</span>
+                        <span class="person-sub">@context.Department</span>
+                    </div>
+                </MudTd>
+                <MudTd DataLabel="Type">@context.TypeName</MudTd>
+                <MudTd DataLabel="Dates">@context.Start.ToString("MMM dd") - @context.End.ToString("MMM dd, yyyy")</MudTd>
+                <MudTd DataLabel="Days" Style="text-align: right;">@context.Days.ToString("0.#")</MudTd>
+                <MudTd DataLabel="Reason">@context.Reason</MudTd>
+                <MudTd DataLabel="Status">
+                    <span class="@StatusUi.Pill(context.Status)">@context.Status</span>
+                    @if (!string.IsNullOrEmpty(context.DecidedBy))
+                    {
+                        <div class="person-sub">by @context.DecidedBy</div>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Actions">
+                    <div class="row-actions">
+                        @if (context.Status == RequestStatus.Pending)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small"
+                                           Title="Approve" OnClick="@(() => DecideAsync(context, true))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" Size="Size.Small"
+                                           Title="Reject" OnClick="@(() => DecideAsync(context, false))" />
+                        }
+                    </div>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <div class="empty-state">
+                    <MudIcon Icon="@Icons.Material.Filled.EventAvailable" Size="Size.Large" />
+                    <div class="empty-title">No requests here</div>
+                </div>
+            </NoRecordsContent>
+        </MudTable>
+    </MudPaper>
+}
+else if (_tab == "balances")
+{
+    <MudPaper Class="app-card pa-5" Elevation="0">
+        <MudGrid>
+            <MudItem xs="12" sm="6" md="4">
+                <MudSelect T="int" Value="_employeeId" ValueChanged="OnEmployeeChanged" Label="Employee" Variant="Variant.Outlined">
+                    @foreach (PersonOption person in _people)
+                    {
+                        <MudSelectItem T="int" Value="person.Id">@person.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudNumericField T="int" Value="_year" ValueChanged="OnYearChanged" Label="Year" Variant="Variant.Outlined" Min="2000" Max="2100" />
+            </MudItem>
+        </MudGrid>
+
+        @if (_employeeId == 0)
+        {
+            <div class="hint mt-3">Choose an employee to see and edit their yearly entitlement.</div>
+        }
+        else
+        {
+            <div class="table-scroll mt-3">
+                <table class="mini-table">
+                    <thead>
+                        <tr><th>Leave type</th><th class="num">Entitlement (days)</th><th class="num">Used</th><th class="num">Pending</th><th class="num">Available</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (LeaveBalanceRow row in _balances)
+                        {
+                            <tr>
+                                <td>@row.TypeName @(row.IsPaid ? "" : "(unpaid)")</td>
+                                <td class="num">
+                                    <MudNumericField T="decimal" Value="row.Entitlement"
+                                                     ValueChanged="@(async (decimal value) => await SaveEntitlementAsync(row.LeaveTypeId, value))"
+                                                     Variant="Variant.Outlined" Margin="Margin.Dense" Min="0m" Max="365m"
+                                                     Format="0.#" HideSpinButtons="true" Style="max-width: 120px; margin-left: auto;" />
+                                </td>
+                                <td class="num">@row.Used.ToString("0.#")</td>
+                                <td class="num">@row.Pending.ToString("0.#")</td>
+                                <td class="num"><b>@row.Available.ToString("0.#")</b></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="hint mt-2">Changes save as soon as you leave the box. Used and pending days come from leave requests.</div>
+        }
+    </MudPaper>
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="5">
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <h2 class="section-title mb-3">@(_editType.Id == 0 ? "Add leave type" : "Edit leave type")</h2>
+                <MudTextField @bind-Value="_editType.Name" Label="Name" Variant="Variant.Outlined" MaxLength="60" Class="mb-3" />
+                <MudNumericField T="decimal" @bind-Value="_editType.DefaultDays" Label="Default days per year" Variant="Variant.Outlined" Min="0m" Max="365m" Class="mb-3" />
+                <MudSwitch T="bool" @bind-Value="_editType.IsPaid" Label="Paid leave (checks the balance)" Color="Color.Primary" />
+                <MudSwitch T="bool" @bind-Value="_editType.IsActive" Label="Active" Color="Color.Success" />
+                <MudStack Row="true" Class="mt-3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveTypeAsync">Save</MudButton>
+                    @if (_editType.Id != 0)
+                    {
+                        <MudButton Variant="Variant.Text" OnClick="NewType">Cancel edit</MudButton>
+                    }
+                </MudStack>
+                <div class="hint mt-2">Default days apply when an employee's balance for a year is first created. Existing balances are not changed.</div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudPaper Class="app-card" Elevation="0">
+                <MudTable Items="_types" Hover="true" Elevation="0" Class="app-table">
+                    <HeaderContent>
+                        <MudTh>Name</MudTh>
+                        <MudTh Style="text-align: right;">Default days</MudTh>
+                        <MudTh>Paid</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh Style="text-align: right;">Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Name">@context.Name</MudTd>
+                        <MudTd DataLabel="Default days" Style="text-align: right;">@context.DefaultDays.ToString("0.#")</MudTd>
+                        <MudTd DataLabel="Paid">@(context.IsPaid ? "Yes" : "No")</MudTd>
+                        <MudTd DataLabel="Status"><span class="@(context.IsActive ? "status-pill ok" : "status-pill off")">@(context.IsActive ? "Active" : "Inactive")</span></MudTd>
+                        <MudTd DataLabel="Actions">
+                            <div class="row-actions">
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => EditType(context))" />
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private static readonly string[] StatusTabs = { "Pending", "Approved", "Rejected", "All" };
+
+    private string _tab = "requests";
+    private string _status = "Pending";
+    private List<LeaveRequestRow> _requests = new();
+    private List<PersonOption> _people = new();
+    private List<LeaveBalanceRow> _balances = new();
+    private List<LeaveType> _types = new();
+    private LeaveType _editType = new();
+    private int _employeeId;
+    private int _year = DateTime.Today.Year;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync() => await LoadRequestsAsync();
+
+    private string TabClass(string tab) => _tab == tab ? "pill-tab active" : "pill-tab";
+    private string StatusClass(string name) => _status == name ? "pill-tab active" : "pill-tab";
+
+    private async Task SetTab(string tab)
+    {
+        _tab = tab;
+
+        try
+        {
+            if (tab == "requests") await LoadRequestsAsync();
+            else if (tab == "balances") _people = await Leave.GetEmployeeOptionsAsync();
+            else _types = await Leave.GetTypesAsync(false);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load this section: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SetStatus(string name)
+    {
+        _status = name;
+        await LoadRequestsAsync();
+    }
+
+    private async Task LoadRequestsAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            RequestStatus? filter = _status switch
+            {
+                "Pending" => RequestStatus.Pending,
+                "Approved" => RequestStatus.Approved,
+                "Rejected" => RequestStatus.Rejected,
+                _ => null
+            };
+
+            _requests = await Leave.GetRequestsAsync(filter);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load requests: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task DecideAsync(LeaveRequestRow row, bool approve)
+    {
+        var parameters = new DialogParameters<DecisionDialog>
+        {
+            { x => x.Approve, approve },
+            { x => x.Prompt, $"{row.EmployeeName}: {row.TypeName}, {row.Start:MMM dd} - {row.End:MMM dd, yyyy} ({row.Days:0.#} day(s))." }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+        var dialog = await DialogService.ShowAsync<DecisionDialog>(approve ? "Approve leave" : "Reject leave", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        string? error = await Leave.DecideAsync(row.Id, approve, result.Data as string ?? "");
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add(approve ? "Leave approved." : "Leave rejected.", Severity.Success);
+
+        await LoadRequestsAsync();
+    }
+
+    private async Task OnEmployeeChanged(int id)
+    {
+        _employeeId = id;
+        await LoadBalancesAsync();
+    }
+
+    private async Task OnYearChanged(int year)
+    {
+        _year = year;
+        await LoadBalancesAsync();
+    }
+
+    private async Task LoadBalancesAsync()
+    {
+        try
+        {
+            _balances = _employeeId == 0 ? new List<LeaveBalanceRow>() : await Leave.GetBalancesForAsync(_employeeId, _year);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load balances: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveEntitlementAsync(int leaveTypeId, decimal days)
+    {
+        string? error = await Leave.SetEntitlementAsync(_employeeId, leaveTypeId, _year, days);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+
+        await LoadBalancesAsync();
+    }
+
+    private void NewType() => _editType = new LeaveType();
+
+    private void EditType(LeaveType type) =>
+        _editType = new LeaveType { Id = type.Id, Name = type.Name, DefaultDays = type.DefaultDays, IsPaid = type.IsPaid, IsActive = type.IsActive };
+
+    private async Task SaveTypeAsync()
+    {
+        string? error = await Leave.SaveTypeAsync(_editType);
+
+        if (error is not null)
+        {
+            Snackbar.Add(error, Severity.Warning);
+            return;
+        }
+
+        Snackbar.Add("Leave type saved.", Severity.Success);
+        _editType = new LeaveType();
+        _types = await Leave.GetTypesAsync(false);
+    }
+}

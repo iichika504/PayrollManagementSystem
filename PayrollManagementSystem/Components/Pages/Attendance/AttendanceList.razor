@@ -1,0 +1,225 @@
+﻿@page "/attendance"
+@inject IAttendanceService AttendanceService
+@inject IEmployeeService EmployeeService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Attendance - Payroll System</PageTitle>
+
+<PageHeader Title="Attendance" Subtitle="Daily time in, time out and status for each employee.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Add record</MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="pa-4" Elevation="1">
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4">
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="@(() => ChangeDayAsync(-1))" />
+        <div class="picker-box">
+            <MudDatePicker Date="_date"
+                           DateChanged="OnDateChangedAsync"
+                           Label="Date"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense" />
+        </div>
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="@(() => ChangeDayAsync(1))" />
+        <MudButton Variant="Variant.Text" OnClick="@(() => SetDateAsync(DateTime.Today))">Today</MudButton>
+    </MudStack>
+
+    <MudTable Items="_records" Loading="_loading" Hover="true" Striped="true">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>Time In</MudTh>
+            <MudTh>Time Out</MudTh>
+            <MudTh>Hours</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Remarks</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Employee">@context.Employee?.Lastname, @context.Employee?.Firstname</MudTd>
+            <MudTd DataLabel="Time In">@FormatTime(context.TimeIn)</MudTd>
+            <MudTd DataLabel="Time Out">@FormatTime(context.TimeOut)</MudTd>
+            <MudTd DataLabel="Hours">@context.HoursWorked.ToString("0.00")</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">
+                    @context.Status
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Remarks">@context.Remarks</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                               Size="Size.Small"
+                               OnClick="@(() => EditAsync(context))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                               Size="Size.Small"
+                               Color="Color.Error"
+                               OnClick="@(() => DeleteAsync(context))" />
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <MudText>No attendance records for this date.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+
+</MudPaper>
+
+@code {
+    private List<AttendanceRecord> _records = new();
+    private List<Employee> _employees = new();
+    private DateTime _date = DateTime.Today;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var all = await EmployeeService.GetAllAsync();
+            _employees = all.Where(e => e.IsActive).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load employees: {ex.Message}", Severity.Error);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _records = await AttendanceService.GetByDateAsync(_date);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load attendance: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnDateChangedAsync(DateTime? newDate)
+    {
+        await SetDateAsync(newDate ?? DateTime.Today);
+    }
+
+    private async Task ChangeDayAsync(int days)
+    {
+        await SetDateAsync(_date.AddDays(days));
+    }
+
+    private async Task SetDateAsync(DateTime date)
+    {
+        _date = date.Date;
+        await LoadAsync();
+    }
+
+    private Task AddAsync()
+    {
+        return OpenDialogAsync(new AttendanceRecord { Date = _date }, "Add Attendance");
+    }
+
+    private Task EditAsync(AttendanceRecord record)
+    {
+        // Edit a copy so Cancel doesn't change the row in the table.
+        var copy = new AttendanceRecord
+        {
+            Id = record.Id,
+            EmployeeId = record.EmployeeId,
+            Date = record.Date,
+            TimeIn = record.TimeIn,
+            TimeOut = record.TimeOut,
+            Status = record.Status,
+            Remarks = record.Remarks
+        };
+        return OpenDialogAsync(copy, "Edit Attendance");
+    }
+
+    private async Task OpenDialogAsync(AttendanceRecord record, string title)
+    {
+        var parameters = new DialogParameters<AttendanceDialog>
+        {
+            { x => x.Record, record },
+            { x => x.Employees, _employees }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<AttendanceDialog>(title, parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        var saved = (AttendanceRecord)result.Data!;
+
+        try
+        {
+            string? error = await AttendanceService.SaveAsync(saved);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Attendance saved.", Severity.Success);
+            _date = saved.Date;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(AttendanceRecord record)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Record",
+            "Delete this attendance record?",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await AttendanceService.DeleteAsync(record.Id);
+
+        if (error is not null)
+        {
+            Snackbar.Add(error, Severity.Warning);
+            return;
+        }
+
+        Snackbar.Add("Record deleted.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static string FormatTime(TimeSpan? time)
+    {
+        return time is { } t ? DateTime.Today.Add(t).ToString("hh:mm tt") : "-";
+    }
+
+    private static Color StatusColor(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => Color.Success,
+        AttendanceStatus.Late => Color.Warning,
+        AttendanceStatus.HalfDay => Color.Info,
+        AttendanceStatus.Absent => Color.Error,
+        AttendanceStatus.OnLeave => Color.Default,
+        _ => Color.Default
+    };
+}

@@ -1,0 +1,31 @@
+﻿<MudDialog>
+    <DialogContent>
+        <MudText Class="mb-3">@Prompt</MudText>
+        <MudTextField @bind-Value="_note"
+                      Label="@(Approve ? "Note (optional)" : "Reason (shown to the employee)")"
+                      Variant="Variant.Outlined" Lines="3" MaxLength="300" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="@(Approve? Color.Success: Color.Error)" Variant="Variant.Filled" OnClick="Submit">
+            @(Approve ? "Approve" : "Reject")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public bool Approve { get; set; }
+
+    [Parameter]
+    public string Prompt { get; set; } = "";
+
+    private string _note = "";
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Submit() => MudDialog.Close(DialogResult.Ok(_note.Trim()));
+}

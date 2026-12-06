@@ -1,0 +1,262 @@
+﻿@inject UserSession Session
+
+<nav class="side-nav">
+
+    @if (Session.Can(Permissions.DashboardView))
+    {
+        <div class="side-section"><span>Main menu</span></div>
+
+        <NavLink class="side-link" href="/" Match="NavLinkMatch.All" title="Dashboard" style="--i:0">
+            <MudIcon Icon="@Icons.Material.Filled.Dashboard" Size="Size.Small" />
+            <span class="nav-label">Dashboard</span>
+        </NavLink>
+    }
+
+    @if (ShowPeople)
+    {
+        <div class="side-section"><span>People</span></div>
+
+        @if (Session.Can(Permissions.EmployeesView))
+        {
+            <NavLink class="side-link" href="/employees" title="Employees" style="--i:1">
+                <MudIcon Icon="@Icons.Material.Filled.People" Size="Size.Small" />
+                <span class="nav-label">Employees</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.DepartmentsView))
+        {
+            <NavLink class="side-link" href="/departments" title="Departments" style="--i:2">
+                <MudIcon Icon="@Icons.Material.Filled.Business" Size="Size.Small" />
+                <span class="nav-label">Departments</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.AttendanceView))
+        {
+            <NavLink class="side-link" href="/attendance" title="Attendance" style="--i:3">
+                <MudIcon Icon="@Icons.Material.Filled.AccessTime" Size="Size.Small" />
+                <span class="nav-label">Attendance</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.AccountsInvite))
+        {
+            <NavLink class="side-link" href="/accounts" title="Employee access" style="--i:4">
+                <MudIcon Icon="@Icons.Material.Filled.VpnKey" Size="Size.Small" />
+                <span class="nav-label">Employee access</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.TeamView))
+        {
+            <NavLink class="side-link" href="/team" title="My team" style="--i:5">
+                <MudIcon Icon="@Icons.Material.Filled.Groups" Size="Size.Small" />
+                <span class="nav-label">My team</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.LeaveApprove))
+        {
+            <NavLink class="side-link" href="/leave" title="Leave requests" style="--i:6">
+                <MudIcon Icon="@Icons.Material.Filled.EventAvailable" Size="Size.Small" />
+                <span class="nav-label">Leave</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.CorrectionsReview))
+        {
+            <NavLink class="side-link" href="/corrections" title="Attendance corrections" style="--i:7">
+                <MudIcon Icon="@Icons.Material.Filled.EditCalendar" Size="Size.Small" />
+                <span class="nav-label">Corrections</span>
+            </NavLink>
+
+            @if (Session.Can(Permissions.OvertimeApprove))
+            {
+                <NavLink class="side-link" href="/overtime" title="Overtime requests" style="--i:8">
+                    <MudIcon Icon="@Icons.Material.Filled.MoreTime" Size="Size.Small" />
+                    <span class="nav-label">Overtime</span></NavLink>
+            }
+        }
+        @if (Session.Can(Permissions.DocumentsManage))
+        {
+            <NavLink class="side-link" href="/documents" title="Documents" style="--i:8">
+                <MudIcon Icon="@Icons.Material.Filled.Folder" Size="Size.Small" />
+                <span class="nav-label">Documents</span>
+            </NavLink>
+        }
+    }
+
+    @if (ShowPayroll)
+    {
+        <div class="side-section"><span>Payroll</span></div>
+
+        @if (Session.Can(Permissions.PayrollView))
+        {
+            <NavLink class="side-link" href="/payroll" title="Payroll" style="--i:9">
+                <MudIcon Icon="@Icons.Material.Filled.Payments" Size="Size.Small" />
+                <span class="nav-label">Payroll</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.PayslipsView))
+        {
+            <NavLink class="side-link" href="/payslips" title="Payslips" style="--i:10">
+                <MudIcon Icon="@Icons.Material.Filled.Receipt" Size="Size.Small" />
+                <span class="nav-label">Payslips</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.ContributionsView))
+        {
+            <NavLink class="side-link" href="/contributions" title="Contributions" style="--i:11">
+                <MudIcon Icon="@Icons.Material.Filled.AccountBalance" Size="Size.Small" />
+                <span class="nav-label">Contributions</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.ReportsView))
+        {
+            <NavLink class="side-link" href="/reports" title="Reports" style="--i:12">
+                <MudIcon Icon="@Icons.Material.Filled.Assessment" Size="Size.Small" />
+                <span class="nav-label">Reports</span>
+            </NavLink>
+        }
+    }
+
+    @if (Session.EmployeeId is not null && ShowMySpace)
+    {
+        <div class="side-section"><span>My space</span></div>
+
+        @if (Session.Can(Permissions.MyProfile))
+        {
+            <NavLink class="side-link" href="/my" Match="NavLinkMatch.All" title="My portal" style="--i:13">
+                <MudIcon Icon="@Icons.Material.Filled.Badge" Size="Size.Small" />
+                <span class="nav-label">My portal</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.MyLeave))
+        {
+            <NavLink class="side-link" href="/my/leave" title="My leave" style="--i:14">
+                <MudIcon Icon="@Icons.Material.Filled.BeachAccess" Size="Size.Small" />
+                <span class="nav-label">My leave</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.MyCorrections))
+        {
+            <NavLink class="side-link" href="/my/corrections" title="Attendance corrections" style="--i:15">
+                <MudIcon Icon="@Icons.Material.Filled.EditCalendar" Size="Size.Small" />
+                <span class="nav-label">My corrections</span>
+            </NavLink>
+        }
+
+        @if (Session.Can(Permissions.MyOvertime))
+        {
+            <NavLink class="side-link" href="/my/overtime" title="My overtime" style="--i:15">
+                <MudIcon Icon="@Icons.Material.Filled.MoreTime" Size="Size.Small" />
+                <span class="nav-label">My overtime</span>
+            </NavLink>
+        }
+
+        @if (Session.Can(Permissions.OvertimeApprove))
+        {
+            <NavLink class="side-link" href="/overtime" title="Overtime requests" style="--i:8"><MudIcon Icon="@Icons.Material.Filled.MoreTime" Size="Size.Small" /><span class="nav-label">Overtime</span></NavLink>
+        }
+
+        @if (Session.Can(Permissions.MyDocuments))
+        {
+            <NavLink class="side-link" href="/my/documents" title="My documents" style="--i:16">
+                <MudIcon Icon="@Icons.Material.Filled.Folder" Size="Size.Small" />
+                <span class="nav-label">My documents</span>
+            </NavLink>
+        }
+    }
+
+    @if (ShowSystem)
+    {
+        <div class="side-section"><span>System</span></div>
+
+        @if (Session.Can(Permissions.PayItemsManage))
+        {
+            <NavLink class="side-link" href="/settings/pay-items" title="Pay Items" style="--i:17">
+                <MudIcon Icon="@Icons.Material.Filled.Tune" Size="Size.Small" />
+                <span class="nav-label">Pay Items</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.SettingsPayroll))
+        {
+            <NavLink class="side-link" href="/settings/payroll" title="Payroll Settings" style="--i:18">
+                <MudIcon Icon="@Icons.Material.Filled.Settings" Size="Size.Small" />
+                <span class="nav-label">Payroll Settings</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.SettingsAppearance))
+        {
+            <NavLink class="side-link" href="/settings/appearance" title="Appearance" style="--i:19">
+                <MudIcon Icon="@Icons.Material.Filled.Palette" Size="Size.Small" />
+                <span class="nav-label">Appearance</span>
+            </NavLink>
+        }
+    }
+
+    @if (ShowAdmin)
+    {
+        <div class="side-section"><span>Administration</span></div>
+
+        @if (Session.Can(Permissions.SystemUsers))
+        {
+            <NavLink class="side-link" href="/admin/users" title="Users and roles" style="--i:20">
+                <MudIcon Icon="@Icons.Material.Filled.ManageAccounts" Size="Size.Small" />
+                <span class="nav-label">Users and roles</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.SystemAccess))
+        {
+            <NavLink class="side-link" href="/admin/access" title="Access control" style="--i:21">
+                <MudIcon Icon="@Icons.Material.Filled.AdminPanelSettings" Size="Size.Small" />
+                <span class="nav-label">Access control</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.SystemSecurity))
+        {
+            <NavLink class="side-link" href="/admin/control" title="Control center" style="--i:22">
+                <MudIcon Icon="@Icons.Material.Filled.Dashboard" Size="Size.Small" />
+                <span class="nav-label">Control center</span>
+            </NavLink>
+            <NavLink class="side-link" href="/admin/system" title="Security and backups" style="--i:23">
+                <MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" />
+                <span class="nav-label">Security and backups</span>
+            </NavLink>
+        }
+        @if (Session.Can(Permissions.SystemAudit))
+        {
+            <NavLink class="side-link" href="/admin/audit" title="Audit log" style="--i:24">
+                <MudIcon Icon="@Icons.Material.Filled.History" Size="Size.Small" />
+                <span class="nav-label">Audit log</span>
+            </NavLink>
+        }
+    }
+
+    <div class="side-section"><span>Account</span></div>
+
+    <NavLink class="side-link" href="/profile" title="My account" style="--i:25">
+        <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" />
+        <span class="nav-label">My account</span>
+    </NavLink>
+
+</nav>
+
+@code {
+    private bool ShowPeople =>
+        Session.Can(Permissions.EmployeesView) || Session.Can(Permissions.DepartmentsView)
+        || Session.Can(Permissions.AttendanceView) || Session.Can(Permissions.AccountsInvite)
+        || Session.Can(Permissions.TeamView) || Session.Can(Permissions.LeaveApprove)
+        || Session.Can(Permissions.CorrectionsReview) || Session.Can(Permissions.DocumentsManage) || Session.Can(Permissions.OvertimeApprove);
+
+    private bool ShowPayroll =>
+        Session.Can(Permissions.PayrollView) || Session.Can(Permissions.PayslipsView)
+        || Session.Can(Permissions.ContributionsView) || Session.Can(Permissions.ReportsView);
+
+    private bool ShowMySpace =>
+        Session.Can(Permissions.MyProfile) || Session.Can(Permissions.MyLeave)
+        || Session.Can(Permissions.MyCorrections) || Session.Can(Permissions.MyDocuments) || Session.Can(Permissions.MyOvertime);
+
+    private bool ShowSystem =>
+        Session.Can(Permissions.PayItemsManage) || Session.Can(Permissions.SettingsPayroll)
+        || Session.Can(Permissions.SettingsAppearance);
+
+    private bool ShowAdmin =>
+        Session.Can(Permissions.SystemUsers) || Session.Can(Permissions.SystemAccess)
+        || Session.Can(Permissions.SystemSecurity) || Session.Can(Permissions.SystemAudit);
+}

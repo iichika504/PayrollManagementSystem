@@ -1,0 +1,182 @@
+﻿@page "/employees/create"
+@page "/employees/edit/{Id:int}"
+@inject IEmployeeService EmployeeService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject IDepartmentService DepartmentService
+
+<PageTitle>@(IsEdit ? "Edit" : "Add") Employee - Payroll System</PageTitle>
+
+<PageHeader Title="@(IsEdit ? "Edit employee" : "Add employee")"
+            Subtitle="Basic details, department and starting pay."
+            BackHref="/employees"
+            BackText="Employees" />
+
+<MudPaper Class="pa-6" Elevation="1">
+
+    <EditForm Model="_employee" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_employee.Firstname"
+                              For="@(() => _employee.Firstname)"
+                              Label="First Name"
+                              Variant="Variant.Outlined" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_employee.Lastname"
+                              For="@(() => _employee.Lastname)"
+                              Label="Last Name"
+                              Variant="Variant.Outlined" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_employee.Phonenumber"
+                              For="@(() => _employee.Phonenumber)"
+                              Label="Phone Number"
+                              Variant="Variant.Outlined" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_employee.Email"
+                              For="@(() => _employee.Email)"
+                              Label="Email"
+                              Variant="Variant.Outlined" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_employee.Position"
+                              For="@(() => _employee.Position)"
+                              Label="Position"
+                              Variant="Variant.Outlined" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int?"
+                           @bind-Value="_employee.DepartmentId"
+                           Label="Department"
+                           Variant="Variant.Outlined"
+                           Clearable="true">
+                    @foreach (var dept in _departments)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)dept.Id)">@dept.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSelect T="PayType"
+                           @bind-Value="_employee.PayType"
+                           Label="Pay Type"
+                           Variant="Variant.Outlined"
+                           Disabled="IsEdit">
+                    <MudSelectItem T="PayType" Value="PayType.Monthly">Monthly salary</MudSelectItem>
+                    <MudSelectItem T="PayType" Value="PayType.Daily">Daily rate</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudNumericField @bind-Value="_employee.BasicSalary"
+                                 For="@(() => _employee.BasicSalary)"
+                                 Label="@(_employee.PayType == PayType.Daily ? "Daily Rate" : "Monthly Salary")"
+                                 Variant="Variant.Outlined"
+                                 Min="0m"
+                                 Format="N2"
+                                 HideSpinButtons="true"
+                                 Adornment="Adornment.Start"
+                                 AdornmentText="₱"
+                                 Disabled="IsEdit"
+                                 HelperText="@(IsEdit ? "To change pay, use the Salary button on the Employees list." : null)" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_dateHired"
+                               Label="Date Hired"
+                               Variant="Variant.Outlined"
+                               Editable="true" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                <MudSwitch @bind-Value="_employee.IsActive"
+                           Label="Active employee"
+                           Color="Color.Success" />
+            </MudItem>
+        </MudGrid>
+
+        <MudStack Row="true" Class="mt-6">
+            <MudButton ButtonType="ButtonType.Submit"
+                       Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Disabled="_saving">
+                Save
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Href="/employees">
+                Cancel
+            </MudButton>
+        </MudStack>
+    </EditForm>
+
+</MudPaper>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Employee _employee = new();
+    private DateTime? _dateHired = DateTime.Today;
+    private bool _saving;
+
+    private bool IsEdit => Id > 0;
+
+    private List<Department> _departments = new();
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. Always load departments first, for both Add and Edit
+        _departments = await DepartmentService.GetAllAsync();
+
+        // 2. Only when editing, load the employee
+        if (IsEdit)
+        {
+            var existing = await EmployeeService.GetByIdAsync(Id);
+
+            if (existing is null)
+            {
+                Snackbar.Add("Employee not found.", Severity.Error);
+                Navigation.NavigateTo("/employees");
+                return;
+            }
+
+            _employee = existing;
+            _dateHired = existing.DateHired;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        try
+        {
+            _employee.DateHired = _dateHired ?? DateTime.Today;
+
+            if (IsEdit)
+                await EmployeeService.UpdateAsync(_employee);
+            else
+                await EmployeeService.AddAsync(_employee);
+
+            Snackbar.Add("Employee saved.", Severity.Success);
+            Navigation.NavigateTo("/employees");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

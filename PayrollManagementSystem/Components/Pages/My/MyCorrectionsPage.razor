@@ -1,0 +1,164 @@
+﻿@page "/my/corrections"
+@inject ICorrectionService Corrections
+@inject UserSession Session
+@inject ISnackbar Snackbar
+
+<PageTitle>Attendance corrections - Payroll System</PageTitle>
+
+<PageHeader Title="Attendance corrections" Subtitle="Ask HR to correct a day in your attendance. You can correct the last 31 days." />
+
+@if (Session.EmployeeId is null)
+{
+    <MudAlert Severity="Severity.Info">Your account is not linked to an employee record. Please contact HR.</MudAlert>
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" lg="5">
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <h2 class="section-title mb-3">Request a correction</h2>
+
+                <div class="picker-box wide mb-3">
+                    <MudDatePicker @bind-Date="_date" Label="Date to correct" Variant="Variant.Outlined" />
+                </div>
+
+                <MudSelect T="AttendanceStatus" @bind-Value="_status" Label="What it should say" Variant="Variant.Outlined" Class="mb-3">
+                    @foreach (AttendanceStatus status in Enum.GetValues<AttendanceStatus>())
+                    {
+                        <MudSelectItem T="AttendanceStatus" Value="status">@status</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudStack Row="true" Class="mb-3">
+                    <MudTimePicker @bind-Time="_timeIn" Label="Time in" Variant="Variant.Outlined" AmPm="true" />
+                    <MudTimePicker @bind-Time="_timeOut" Label="Time out" Variant="Variant.Outlined" AmPm="true" />
+                </MudStack>
+
+                <MudTextField @bind-Value="_reason" Label="What happened" Variant="Variant.Outlined" Lines="3" MaxLength="300" Class="mb-3" />
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="_saving">
+                    Submit request
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" lg="7">
+            <MudPaper Class="app-card" Elevation="0">
+                <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+                    <HeaderContent>
+                        <MudTh>Date</MudTh>
+                        <MudTh>Requested</MudTh>
+                        <MudTh>Status</MudTh>
+                        <MudTh>Note</MudTh>
+                        <MudTh Style="text-align: right;">Actions</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Date">@context.Date.ToString("MMM dd, yyyy")</MudTd>
+                        <MudTd DataLabel="Requested">@context.Status @Times(context)</MudTd>
+                        <MudTd DataLabel="Status"><span class="@StatusUi.Pill(context.State)">@context.State</span></MudTd>
+                        <MudTd DataLabel="Note">@context.DecisionNote</MudTd>
+                        <MudTd DataLabel="Actions">
+                            <div class="row-actions">
+                                @if (context.State == RequestStatus.Pending)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => CancelAsync(context.Id))">Cancel</MudButton>
+                                }
+                            </div>
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <div class="empty-state">
+                            <MudIcon Icon="@Icons.Material.Filled.EditCalendar" Size="Size.Large" />
+                            <div class="empty-title">No correction requests yet</div>
+                        </div>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private List<CorrectionRow> _items = new();
+    private DateTime? _date = DateTime.Today;
+    private AttendanceStatus _status = AttendanceStatus.Present;
+    private TimeSpan? _timeIn;
+    private TimeSpan? _timeOut;
+    private string _reason = "";
+    private bool _loading = true;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _items = await Corrections.GetMineAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load your requests: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Times(CorrectionRow row) =>
+        row.TimeIn is null && row.TimeOut is null
+            ? ""
+            : $"({Format(row.TimeIn)} to {Format(row.TimeOut)})";
+
+    private static string Format(TimeSpan? time) =>
+        time is { } t ? DateTime.Today.Add(t).ToString("hh:mm tt") : "-";
+
+    private async Task SubmitAsync()
+    {
+        if (_date is null)
+        {
+            Snackbar.Add("Choose the date to correct.", Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+
+        try
+        {
+            string? error = await Corrections.RequestAsync(_date.Value, _status, _timeIn, _timeOut, _reason);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Your correction request was submitted.", Severity.Success);
+            _reason = "";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not submit: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CancelAsync(int id)
+    {
+        string? error = await Corrections.CancelMineAsync(id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Request cancelled.", Severity.Success);
+
+        await LoadAsync();
+    }
+}

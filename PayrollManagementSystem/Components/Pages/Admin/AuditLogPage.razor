@@ -1,0 +1,144 @@
+﻿@page "/admin/audit"
+@inject IAuditService Audit
+@inject IControlService Control
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Audit log - Payroll System</PageTitle>
+
+<PageHeader Title="Audit log" Subtitle="Sign-ins, key use, account changes, access changes, requests and backups. Entries cannot be edited.">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="ExportAsync">
+            Export CSV
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="app-card" Elevation="0">
+
+    <div class="card-toolbar">
+        <MudTextField T="string" Value="_query.Search" ValueChanged="OnSearchChanged" Immediate="true"
+                      Placeholder="Search user, target or details" Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Class="pill-input" Style="max-width: 300px;" />
+
+        <div class="picker-box">
+            <MudSelect T="string" Value="_query.Action" ValueChanged="OnActionChanged" Label="Action"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                @foreach (string action in _actions)
+                {
+                    <MudSelectItem T="string" Value="@action">@action</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+
+        <div class="picker-box">
+            <MudDatePicker Date="_query.From" DateChanged="OnFromChanged" Label="From" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Clearable="true" />
+        </div>
+
+        <div class="picker-box">
+            <MudDatePicker Date="_query.To" DateChanged="OnToChanged" Label="To" Variant="Variant.Outlined"
+                           Margin="Margin.Dense" Clearable="true" />
+        </div>
+    </div>
+
+    <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>When</MudTh>
+            <MudTh>User</MudTh>
+            <MudTh>Action</MudTh>
+            <MudTh>Target</MudTh>
+            <MudTh>Details</MudTh>
+            <MudTh>From</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="When">@context.At.ToLocalTime().ToString("MMM dd, yyyy h:mm:ss tt")</MudTd>
+            <MudTd DataLabel="User">@(string.IsNullOrEmpty(context.Username) ? "-" : context.Username)</MudTd>
+            <MudTd DataLabel="Action"><span class="@ActionClass(context.Action)">@context.Action</span></MudTd>
+            <MudTd DataLabel="Target">@context.Target</MudTd>
+            <MudTd DataLabel="Details">@context.Details</MudTd>
+            <MudTd DataLabel="From">@context.IpAddress</MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.History" Size="Size.Large" />
+                <div class="empty-title">No entries match</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+
+    <DataPager Page="_query.Page" PageChanged="OnPageChanged" PageSize="_query.PageSize" TotalItems="_total" />
+
+</MudPaper>
+
+@code {
+    private readonly AuditQuery _query = new();
+    private List<AuditLog> _items = new();
+    private List<string> _actions = new();
+    private int _total;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actions = await Audit.GetActionsAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            AuditPage page = await Audit.QueryAsync(_query);
+            _items = page.Items;
+            _total = page.Total;
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load the audit log: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string ActionClass(string action) =>
+        action.Contains("fail") || action.Contains("lock") || action.Contains("blocked") || action.Contains("revoked") || action.Contains("forced") || action.Contains("maintenance")
+            ? "status-pill warn"
+            : action.Contains("success") || action.Contains("activated") || action.Contains("created") || action.Contains("approved")
+                ? "status-pill ok"
+                : "status-pill info";
+
+    private async Task ExportAsync()
+    {
+        try
+        {
+            byte[]? bytes = await Control.ExportAuditAsync(_query);
+
+            if (bytes is null)
+            {
+                Snackbar.Add("You do not have permission to export the audit log.", Severity.Warning);
+                return;
+            }
+
+            using var stream = new MemoryStream(bytes);
+            using var reference = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("downloadFileFromStream", $"audit-log-{DateTime.Now:yyyyMMdd-HHmm}.csv", reference);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not export: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task OnSearchChanged(string value) { _query.Search = value; _query.Page = 1; await LoadAsync(); }
+    private async Task OnActionChanged(string value) { _query.Action = value; _query.Page = 1; await LoadAsync(); }
+    private async Task OnFromChanged(DateTime? value) { _query.From = value; _query.Page = 1; await LoadAsync(); }
+    private async Task OnToChanged(DateTime? value) { _query.To = value; _query.Page = 1; await LoadAsync(); }
+    private async Task OnPageChanged(int page) { _query.Page = page; await LoadAsync(); }
+}

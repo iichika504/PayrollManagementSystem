@@ -1,0 +1,329 @@
+﻿@page "/payroll"
+@inject IPayrollService PayrollService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Payroll - Payroll System</PageTitle>
+
+<PageHeader Title="Payroll" Subtitle="Create a run, review it, finalize it, then mark it as paid.">
+    <Actions>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="NewRunAsync">
+            New payroll run
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Class="app-card" Elevation="0">
+
+    <div class="card-toolbar">
+        <div class="pill-tabs">
+            <button type="button" class="@TabClass("all")" @onclick="@(() => SetTab("all"))">
+                All <span class="pill-count">@_runs.Count(r => InTab(r, "all"))</span>
+            </button>
+            <button type="button" class="@TabClass("draft")" @onclick="@(() => SetTab("draft"))">
+                Draft <span class="pill-count">@_runs.Count(r => InTab(r, "draft"))</span>
+            </button>
+            <button type="button" class="@TabClass("unpaid")" @onclick="@(() => SetTab("unpaid"))">
+                Unpaid <span class="pill-count">@_runs.Count(r => InTab(r, "unpaid"))</span>
+            </button>
+            <button type="button" class="@TabClass("paid")" @onclick="@(() => SetTab("paid"))">
+                Paid <span class="pill-count">@_runs.Count(r => InTab(r, "paid"))</span>
+            </button>
+        </div>
+
+        <MudTextField T="string"
+                      Value="_search"
+                      ValueChanged="OnSearchChanged"
+                      Immediate="true"
+                      Placeholder="Search period or status"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined"
+                      Margin="Margin.Dense"
+                      Class="pill-input"
+                      Style="max-width: 300px;" />
+    </div>
+
+    <MudTable Items="PageItems" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>Period</MudTh>
+            <MudTh>Pay date</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh Style="text-align: right;">Employees</MudTh>
+            <MudTh Style="text-align: right;">Gross</MudTh>
+            <MudTh Style="text-align: right;">Deductions</MudTh>
+            <MudTh Style="text-align: right;">Net pay</MudTh>
+            <MudTh Style="text-align: right;">Actions</MudTh>
+        </HeaderContent>
+
+        <RowTemplate>
+            <MudTd DataLabel="Period">
+                <div class="person-meta">
+                    <span class="person-name">@PeriodText(context)</span>
+                    <span class="person-sub">@context.Frequency</span>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Pay date">@context.PayDate.ToString("MMM dd, yyyy")</MudTd>
+            <MudTd DataLabel="Status"><span class="@StageClass(context)">@StageText(context)</span></MudTd>
+            <MudTd DataLabel="Employees" Style="text-align: right;">@context.Payslips.Count</MudTd>
+            <MudTd DataLabel="Gross" Style="text-align: right;">@Peso(context.Payslips.Sum(p => p.GrossPay))</MudTd>
+            <MudTd DataLabel="Deductions" Style="text-align: right;">@Peso(context.Payslips.Sum(p => p.TotalDeductions))</MudTd>
+            <MudTd DataLabel="Net pay" Style="text-align: right;"><b>@Peso(context.Payslips.Sum(p => p.NetPay))</b></MudTd>
+            <MudTd DataLabel="Actions">
+                <div class="row-actions">
+                    <MudIconButton Icon="@Icons.Material.Filled.Visibility"
+                                   Size="Size.Small"
+                                   Title="View"
+                                   Href="@($"/payroll/{context.Id}")" />
+
+                    @if (context.Status == PayrollStatus.Draft)
+                    {
+                        <Gate Permission="@Permissions.PayrollProcess">
+                            <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                                           Size="Size.Small"
+                                           Title="Recompute"
+                                           OnClick="@(() => RecomputeAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.CheckCircle"
+                                           Size="Size.Small"
+                                           Color="Color.Success"
+                                           Title="Finalize"
+                                           OnClick="@(() => FinalizeAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           Title="Delete draft"
+                                           OnClick="@(() => DeleteAsync(context))" />
+                        </Gate>
+                    }
+                    else if (!context.PaidAt.HasValue)
+                    {
+                        <Gate Permission="@Permissions.PayrollPay">
+                            <MudIconButton Icon="@Icons.Material.Filled.Payments"
+                                           Size="Size.Small"
+                                           Color="Color.Success"
+                                           Title="Mark as paid"
+                                           OnClick="@(() => MarkPaidAsync(context))" />
+                        </Gate>
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.Payments" Size="Size.Large" />
+                <div class="empty-title">No payroll runs here</div>
+                <div class="empty-sub">Create a run, or choose another filter.</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+
+    <DataPager Page="_page" PageChanged="OnPageChanged" PageSize="PageSize" TotalItems="_filtered.Count" />
+
+</MudPaper>
+
+@code {
+    private const int PageSize = 10;
+
+    private List<PayrollRun> _runs = new();
+    private List<PayrollRun> _filtered = new();
+    private string _tab = "all";
+    private string _search = "";
+    private int _page = 1;
+    private bool _loading = true;
+
+    private IEnumerable<PayrollRun> PageItems =>
+        _filtered.Skip((_page - 1) * PageSize).Take(PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _runs = await PayrollService.GetRunsAsync();
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load payroll runs: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static bool InTab(PayrollRun run, string tab) => tab switch
+    {
+        "draft" => run.Status == PayrollStatus.Draft,
+        "unpaid" => run.Status == PayrollStatus.Finalized && !run.PaidAt.HasValue,
+        "paid" => run.PaidAt.HasValue,
+        _ => true
+    };
+
+    private void ApplyFilter()
+    {
+        IEnumerable<PayrollRun> query = _runs.Where(r => InTab(r, _tab));
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            string term = _search.Trim();
+
+            query = query.Where(r =>
+                PeriodText(r).Contains(term, StringComparison.OrdinalIgnoreCase)
+                || r.PayDate.ToString("MMM dd, yyyy").Contains(term, StringComparison.OrdinalIgnoreCase)
+                || StageText(r).Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        _filtered = query.ToList();
+
+        int pageCount = Math.Max(1, (int)Math.Ceiling(_filtered.Count / (double)PageSize));
+        if (_page > pageCount)
+            _page = pageCount;
+    }
+
+    private string TabClass(string tab) => _tab == tab ? "pill-tab active" : "pill-tab";
+
+    private void SetTab(string tab)
+    {
+        _tab = tab;
+        _page = 1;
+        ApplyFilter();
+    }
+
+    private void OnSearchChanged(string value)
+    {
+        _search = value ?? "";
+        _page = 1;
+        ApplyFilter();
+    }
+
+    private void OnPageChanged(int page) => _page = page;
+
+    private async Task NewRunAsync()
+    {
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<PayrollRunDialog>("New Payroll Run", options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        Snackbar.Add("Payroll computed.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task RecomputeAsync(PayrollRun run)
+    {
+        try
+        {
+            string? error = await PayrollService.ComputeAsync(run.Id);
+
+            if (error is not null)
+                Snackbar.Add(error, Severity.Warning);
+            else
+                Snackbar.Add("Payroll recomputed.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not recompute: {ex.Message}", Severity.Error);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task FinalizeAsync(PayrollRun run)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Finalize Payroll",
+            "Finalize this payroll? Payslips will be issued from it and its figures will be locked.",
+            yesText: "Finalize",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await PayrollService.FinalizeAsync(run.Id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Payroll finalized.", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task MarkPaidAsync(PayrollRun run)
+    {
+        var parameters = new DialogParameters<MarkPaidDialog>
+        {
+            { x => x.RunId, run.Id }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            FullWidth = true,
+            CloseOnEscapeKey = true
+        };
+
+        var dialog = await DialogService.ShowAsync<MarkPaidDialog>("Mark Payroll as Paid", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        Snackbar.Add("Payroll marked as paid.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(PayrollRun run)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Draft",
+            "Delete this draft payroll run?",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await PayrollService.DeleteRunAsync(run.Id);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add("Draft deleted.", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private static string PeriodText(PayrollRun run) =>
+        $"{run.PeriodStart:MMM dd} - {run.PeriodEnd:MMM dd, yyyy}";
+
+    private static string StageText(PayrollRun run) =>
+        run.Status == PayrollStatus.Draft ? "Draft"
+        : run.PaidAt.HasValue ? "Paid"
+        : "Finalized · Unpaid";
+
+    private static string StageClass(PayrollRun run) =>
+        run.Status == PayrollStatus.Draft ? "status-pill warn"
+        : run.PaidAt.HasValue ? "status-pill ok"
+        : "status-pill info";
+
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+}

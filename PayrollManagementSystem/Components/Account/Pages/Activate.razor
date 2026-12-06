@@ -1,0 +1,121 @@
+﻿@page "/account/activate"
+@layout AccountLayout
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Http
+@inject IAccountService Accounts
+
+<PageTitle>Activate account</PageTitle>
+
+<AuthBrand Subtitle="Activate your account or reset your password" />
+
+@if (_done)
+{
+    <div class="auth-alert success" role="status">
+        Your password is set for <strong>@_username</strong>. You can sign in now.
+    </div>
+    <a class="auth-button as-link" href="/account/login">Go to sign in</a>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="auth-alert error" role="alert">@_error</div>
+    }
+
+    <p class="auth-help">
+        Enter the username and access key you were given. The key works once and expires, so ask HR
+        for a new one if it has expired. Your password must be at least @_minLength characters,
+        with letters and numbers.
+    </p>
+
+    <EditForm Model="Input" FormName="activate" OnValidSubmit="ActivateAsync" method="post" class="auth-form">
+        <DataAnnotationsValidator />
+
+        <label class="auth-label" for="username">Username</label>
+        <InputText id="username" @bind-Value="Input.Username" class="auth-input" autocomplete="username" />
+        <ValidationMessage For="() => Input.Username" class="auth-error" />
+
+        <label class="auth-label" for="key">Access key</label>
+        <InputText id="key" @bind-Value="Input.Key" class="auth-input mono" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" />
+        <ValidationMessage For="() => Input.Key" class="auth-error" />
+
+        <label class="auth-label" for="password">New password</label>
+        <div class="auth-field">
+            <InputText id="password" type="password" @bind-Value="Input.Password" class="auth-input has-toggle" autocomplete="new-password" />
+            <PasswordToggle />
+        </div>
+        <ValidationMessage For="() => Input.Password" class="auth-error" />
+
+        <label class="auth-label" for="confirm">Confirm new password</label>
+        <div class="auth-field">
+            <InputText id="confirm" type="password" @bind-Value="Input.Confirm" class="auth-input has-toggle" autocomplete="new-password" />
+            <PasswordToggle />
+        </div>
+        <ValidationMessage For="() => Input.Confirm" class="auth-error" />
+
+        <button type="submit" class="auth-button">Set password</button>
+    </EditForm>
+
+    <div class="auth-links">
+        <a href="/account/login">Back to sign in</a>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private ActivateInput Input { get; set; } = new();
+
+    [SupplyParameterFromQuery(Name = "u")]
+    private string? UsernameHint { get; set; }
+
+    private string _error = "";
+    private string _username = "";
+    private bool _done;
+    private int _minLength = 10;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        if (string.IsNullOrEmpty(Input.Username) && !string.IsNullOrEmpty(UsernameHint))
+            Input.Username = UsernameHint;
+
+        _minLength = await Accounts.GetMinPasswordLengthAsync();
+    }
+
+    private async Task ActivateAsync()
+    {
+        string? ip = HttpContext.Connection.RemoteIpAddress?.ToString();
+        RedeemResult result = await Accounts.RedeemKeyAsync(Input.Username, Input.Key, Input.Password, ip);
+
+        if (!result.Success)
+        {
+            _error = result.Error;
+            Input.Password = "";
+            Input.Confirm = "";
+            return;
+        }
+
+        _username = result.Username;
+        _done = true;
+    }
+
+    private sealed class ActivateInput
+    {
+        [Required(ErrorMessage = "Enter your username.")]
+        public string Username { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter the access key.")]
+        public string Key { get; set; } = "";
+
+        [Required(ErrorMessage = "Choose a password.")]
+        public string Password { get; set; } = "";
+
+        [Required(ErrorMessage = "Confirm the password.")]
+        [Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+        public string Confirm { get; set; } = "";
+    }
+}

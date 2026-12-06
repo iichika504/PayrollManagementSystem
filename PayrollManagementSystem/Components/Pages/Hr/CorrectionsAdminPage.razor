@@ -1,0 +1,140 @@
+﻿@page "/corrections"
+@inject ICorrectionService Corrections
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Attendance corrections - Payroll System</PageTitle>
+
+<PageHeader Title="Attendance corrections" Subtitle="Approving a request updates that day's attendance record. Dates in a finalized payroll cannot be changed." />
+
+<MudPaper Class="app-card" Elevation="0">
+    <div class="card-toolbar">
+        <div class="pill-tabs">
+            @foreach (string name in StatusTabs)
+            {
+                <button type="button" class="@StatusClass(name)" @onclick="@(() => SetStatus(name))">@name</button>
+            }
+        </div>
+    </div>
+
+    <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>Date</MudTh>
+            <MudTh>Requested</MudTh>
+            <MudTh>Reason</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh Style="text-align: right;">Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Employee">
+                <div class="person-meta">
+                    <span class="person-name">@context.EmployeeName</span>
+                    <span class="person-sub">@context.Department</span>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Date">@context.Date.ToString("MMM dd, yyyy")</MudTd>
+            <MudTd DataLabel="Requested">@context.Status @Times(context)</MudTd>
+            <MudTd DataLabel="Reason">@context.Reason</MudTd>
+            <MudTd DataLabel="Status">
+                <span class="@StatusUi.Pill(context.State)">@context.State</span>
+                @if (!string.IsNullOrEmpty(context.DecidedBy))
+                {
+                    <div class="person-sub">by @context.DecidedBy</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Actions">
+                <div class="row-actions">
+                    @if (context.State == RequestStatus.Pending)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small"
+                                       Title="Approve and update attendance" OnClick="@(() => DecideAsync(context, true))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" Size="Size.Small"
+                                       Title="Reject" OnClick="@(() => DecideAsync(context, false))" />
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.EditCalendar" Size="Size.Large" />
+                <div class="empty-title">No requests here</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private static readonly string[] StatusTabs = { "Pending", "Approved", "Rejected", "All" };
+
+    private string _status = "Pending";
+    private List<CorrectionRow> _items = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private string StatusClass(string name) => _status == name ? "pill-tab active" : "pill-tab";
+
+    private async Task SetStatus(string name)
+    {
+        _status = name;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            RequestStatus? filter = _status switch
+            {
+                "Pending" => RequestStatus.Pending,
+                "Approved" => RequestStatus.Approved,
+                "Rejected" => RequestStatus.Rejected,
+                _ => null
+            };
+
+            _items = await Corrections.GetForReviewAsync(filter);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load requests: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string Times(CorrectionRow row) =>
+        row.TimeIn is null && row.TimeOut is null ? "" : $"({Format(row.TimeIn)} to {Format(row.TimeOut)})";
+
+    private static string Format(TimeSpan? time) =>
+        time is { } t ? DateTime.Today.Add(t).ToString("hh:mm tt") : "-";
+
+    private async Task DecideAsync(CorrectionRow row, bool approve)
+    {
+        var parameters = new DialogParameters<DecisionDialog>
+        {
+            { x => x.Approve, approve },
+            { x => x.Prompt, $"{row.EmployeeName}: {row.Date:MMM dd, yyyy} as {row.Status} {Times(row)}. Reason: {row.Reason}" }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+        var dialog = await DialogService.ShowAsync<DecisionDialog>(approve ? "Approve correction" : "Reject correction", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        string? error = await Corrections.DecideAsync(row.Id, approve, result.Data as string ?? "");
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add(approve ? "Correction approved and attendance updated." : "Correction rejected.", Severity.Success);
+
+        await LoadAsync();
+    }
+}

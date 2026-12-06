@@ -1,0 +1,14 @@
+﻿@inject UserSession Session
+
+@if (Session.Can(Permission))
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string Permission { get; set; } = "";
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

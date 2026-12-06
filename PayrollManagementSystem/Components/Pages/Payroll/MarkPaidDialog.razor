@@ -1,0 +1,86 @@
+﻿@inject IPayrollService PayrollService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+            Record that this payroll has been paid to employees. A paid payroll cannot be reopened
+            unless you mark it as unpaid first.
+        </MudText>
+
+        <MudDatePicker @bind-Date="_paidOn"
+                       Label="Payment date"
+                       Variant="Variant.Outlined"
+                       Editable="true"
+                       Class="mb-3" />
+
+        <MudSelect T="string"
+                   @bind-Value="_method"
+                   Label="Payment method"
+                   Variant="Variant.Outlined"
+                   Class="mb-3">
+            @foreach (string method in Methods)
+            {
+                <MudSelectItem T="string" Value="@method">@method</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudTextField @bind-Value="_reference"
+                      Label="Reference (optional)"
+                      Variant="Variant.Outlined"
+                      MaxLength="100" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary"
+                   Variant="Variant.Filled"
+                   OnClick="SaveAsync"
+                   Disabled="_saving">
+            Mark as Paid
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] Methods = { "Bank transfer", "Cash", "Check", "E-wallet", "Other" };
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public int RunId { get; set; }
+
+    private DateTime? _paidOn = DateTime.Today;
+    private string _method = "Bank transfer";
+    private string _reference = "";
+    private bool _saving;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+
+        try
+        {
+            string? error = await PayrollService.MarkPaidAsync(
+                RunId, _paidOn ?? DateTime.Today, _method, _reference);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

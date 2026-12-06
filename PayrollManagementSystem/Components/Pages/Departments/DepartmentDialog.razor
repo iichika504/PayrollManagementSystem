@@ -1,0 +1,43 @@
+﻿<MudDialog>
+    <DialogContent>
+        <MudForm @ref="_form">
+            <MudTextField @bind-Value="Department.Name"
+                          Label="Department Name"
+                          Variant="Variant.Outlined"
+                          Required="true"
+                          RequiredError="Department name is required."
+                          MaxLength="100"
+                          Class="mb-3" />
+
+            <MudTextField @bind-Value="Department.Description"
+                          Label="Description"
+                          Variant="Variant.Outlined"
+                          Lines="3"
+                          MaxLength="250" />
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public Department Department { get; set; } = new();
+
+    private MudForm _form = default!;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SubmitAsync()
+    {
+        await _form.ValidateAsync();
+
+        if (_form.IsValid)
+            MudDialog.Close(DialogResult.Ok(Department));
+    }
+}

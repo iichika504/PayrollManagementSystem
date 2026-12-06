@@ -1,0 +1,136 @@
+﻿@page "/overtime"
+@inject IOvertimeService Overtime
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Overtime - Payroll System</PageTitle>
+
+<PageHeader Title="Overtime requests" Subtitle="Approving adds the overtime pay to the employee's payroll for that date. Dates in a finalized payroll cannot be approved." />
+
+<MudPaper Class="app-card" Elevation="0">
+    <div class="card-toolbar">
+        <div class="pill-tabs">
+            @foreach (string name in StatusTabs)
+            {
+                <button type="button" class="@StatusClass(name)" @onclick="@(() => SetStatus(name))">@name</button>
+            }
+        </div>
+    </div>
+
+    <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>Date</MudTh>
+            <MudTh Style="text-align: right;">Hours</MudTh>
+            <MudTh>Reason</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh Style="text-align: right;">Pay</MudTh>
+            <MudTh Style="text-align: right;">Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Employee">
+                <div class="person-meta">
+                    <span class="person-name">@context.EmployeeName</span>
+                    <span class="person-sub">@context.Department</span>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Date">@context.Date.ToString("MMM dd, yyyy")</MudTd>
+            <MudTd DataLabel="Hours" Style="text-align: right;">@context.Hours.ToString("0.#")</MudTd>
+            <MudTd DataLabel="Reason">@context.Reason</MudTd>
+            <MudTd DataLabel="Status">
+                <span class="@StatusUi.Pill(context.Status)">@context.Status</span>
+                @if (!string.IsNullOrEmpty(context.DecidedBy))
+                {
+                    <div class="person-sub">by @context.DecidedBy</div>
+                }
+            </MudTd>
+            <MudTd DataLabel="Pay" Style="text-align: right;">@(context.Status == RequestStatus.Approved ? $"₱{context.Amount:N2}" : "-")</MudTd>
+            <MudTd DataLabel="Actions">
+                <div class="row-actions">
+                    @if (context.Status == RequestStatus.Pending)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small"
+                                       Title="Approve" OnClick="@(() => DecideAsync(context, true))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" Size="Size.Small"
+                                       Title="Reject" OnClick="@(() => DecideAsync(context, false))" />
+                    }
+                </div>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.MoreTime" Size="Size.Large" />
+                <div class="empty-title">No requests here</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private static readonly string[] StatusTabs = { "Pending", "Approved", "Rejected", "All" };
+
+    private string _status = "Pending";
+    private List<OvertimeRow> _items = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private string StatusClass(string name) => _status == name ? "pill-tab active" : "pill-tab";
+
+    private async Task SetStatus(string name)
+    {
+        _status = name;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            RequestStatus? filter = _status switch
+            {
+                "Pending" => RequestStatus.Pending,
+                "Approved" => RequestStatus.Approved,
+                "Rejected" => RequestStatus.Rejected,
+                _ => null
+            };
+
+            _items = await Overtime.GetForReviewAsync(filter);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load requests: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task DecideAsync(OvertimeRow row, bool approve)
+    {
+        var parameters = new DialogParameters<DecisionDialog>
+        {
+            { x => x.Approve, approve },
+            { x => x.Prompt, $"{row.EmployeeName}: {row.Hours:0.#} hour(s) on {row.Date:MMM dd, yyyy}. Reason: {row.Reason}" }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
+        var dialog = await DialogService.ShowAsync<DecisionDialog>(approve ? "Approve overtime" : "Reject overtime", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled)
+            return;
+
+        string? error = await Overtime.DecideAsync(row.Id, approve, result.Data as string ?? "");
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+        else
+            Snackbar.Add(approve ? "Overtime approved and added to payroll." : "Overtime rejected.", Severity.Success);
+
+        await LoadAsync();
+    }
+}

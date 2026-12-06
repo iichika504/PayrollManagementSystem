@@ -1,0 +1,510 @@
+﻿/* =====================================================================
+   Responsive layout and interface consistency.
+   Desktop: 1200px and up | Tablet: 768-1199px | Phone: under 768px
+   Loaded after app.css, security.css and extras.css.
+   ===================================================================== */
+
+/* ---------- Every size ---------- */
+.app-sidebar {
+    height: calc(100vh - 28px);
+    height: calc(100dvh - 28px);
+    overscroll-behavior: contain;
+}
+
+.side-nav {
+    overscroll-behavior: contain;
+}
+
+.top-brand, .bottom-nav {
+    display: none;
+}
+
+:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.mud-button-root.mud-button {
+    min-height: 36px;
+}
+
+.row-actions .mud-icon-button {
+    padding: 6px;
+}
+
+.mud-table-container, .table-scroll {
+    -webkit-overflow-scrolling: touch;
+}
+
+.back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--mud-palette-text-secondary);
+    transition: color .15s ease;
+}
+
+    .back-link:hover {
+        color: var(--mud-palette-primary);
+    }
+
+/* ---------- Tablet: slim sidebar that expands as an overlay ---------- */
+@media (min-width: 768px) and (max-width: 1199px) {
+    .app-shell {
+        padding: 12px;
+        gap: 12px;
+    }
+
+    .hb-desktop {
+        display: none !important;
+    }
+
+    .hb-mobile {
+        display: inline-flex !important;
+    }
+
+    .app-sidebar {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        bottom: 12px;
+        height: auto;
+        width: var(--sidebar-w-collapsed);
+    }
+
+    .app-main {
+        margin-left: calc(var(--sidebar-w-collapsed) + 12px);
+    }
+
+    .app-topbar {
+        top: 12px;
+    }
+
+    .user-meta {
+        display: none;
+    }
+
+    .app-shell:not(.mobile-open) .nav-label {
+        display: none;
+    }
+
+    .app-shell:not(.mobile-open) .side-link {
+        justify-content: center;
+        padding: 11px 0;
+    }
+
+    .app-shell:not(.mobile-open) .side-section {
+        font-size: 0;
+        height: 0;
+        margin: 12px 20px;
+        padding: 0;
+        border-top: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .app-shell.mobile-open .app-sidebar {
+        width: 270px;
+        z-index: 1300;
+        box-shadow: var(--shadow-md);
+    }
+
+    .app-shell.mobile-open .app-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1250;
+        background: rgba(15, 17, 21, .45);
+        animation: shell-fade .2s ease-out;
+    }
+
+    .app-table .mud-table-root {
+        min-width: 720px;
+    }
+
+    .card-toolbar {
+        padding: 14px 14px 6px;
+    }
+}
+
+/* ---------- Phone ---------- */
+@media (max-width: 767px) {
+    .app-shell {
+        padding: 8px;
+        gap: 8px;
+    }
+
+    .app-main {
+        gap: 8px;
+    }
+
+    .app-content {
+        padding: 4px 0 calc(88px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Top bar */
+    .app-topbar {
+        top: 8px;
+        height: 56px;
+        padding: 0 6px;
+        gap: 2px;
+        border-radius: 16px;
+    }
+
+    .top-spacer, .top-date, .user-meta, .quick-text {
+        display: none;
+    }
+
+    .top-brand {
+        display: block;
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-left: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: 700;
+    }
+
+    .top-quick {
+        min-width: 36px;
+        padding: 6px;
+        margin: 0;
+    }
+
+        .top-quick .mud-button-icon-start {
+            margin: 0;
+        }
+
+    /* Slide-in menu */
+    .app-sidebar {
+        top: 8px;
+        left: 8px;
+        bottom: 8px;
+    }
+
+    .app-shell.mobile-open .bottom-nav {
+        display: none;
+    }
+
+    /* Bottom tab bar */
+    .bottom-nav {
+        display: flex;
+        position: fixed;
+        left: 8px;
+        right: 8px;
+        bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+        z-index: 1200;
+        height: 62px;
+        padding: 6px;
+        gap: 2px;
+        background: var(--mud-palette-surface);
+        border: 1px solid var(--mud-palette-lines-default);
+        border-radius: 20px;
+        box-shadow: var(--shadow-md);
+    }
+
+    .bottom-link {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        border: 0;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--mud-palette-text-secondary);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: background-color .15s ease, color .15s ease;
+    }
+
+        .bottom-link span {
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .bottom-link .mud-icon-root {
+            width: 22px;
+            height: 22px;
+        }
+
+        .bottom-link.active {
+            color: var(--mud-palette-primary-text);
+            background: var(--mud-palette-primary);
+        }
+
+    /* Page header and toolbars */
+    .page-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+
+    .page-title {
+        font-size: 1.3rem;
+    }
+
+    .page-header-actions {
+        width: 100%;
+    }
+
+        .page-header-actions .mud-button-root {
+            flex: 1 1 auto;
+        }
+
+    .card-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 12px 12px 6px;
+    }
+
+        .card-toolbar > * {
+            width: 100%;
+            max-width: 100% !important;
+        }
+
+    .picker-box {
+        width: 100%;
+    }
+
+    .mud-stack-row {
+        flex-wrap: wrap;
+    }
+
+    .pill-tabs {
+        max-width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+        .pill-tabs::-webkit-scrollbar {
+            display: none;
+        }
+
+    .pill-tab {
+        flex: 0 0 auto;
+    }
+
+    /* Forms: 16px text stops phones from zooming in when a field is selected */
+    input, select, textarea, .mud-input-slot, .mud-input > input.mud-input-root {
+        font-size: 16px !important;
+    }
+
+    /* Dialogs and notifications */
+    .mud-dialog-container .mud-dialog {
+        width: calc(100vw - 16px) !important;
+        max-width: none !important;
+        margin: 8px;
+        max-height: calc(100vh - 16px);
+        max-height: calc(100dvh - 16px);
+    }
+
+    .mud-dialog .mud-dialog-content {
+        overflow-y: auto;
+    }
+
+    .mud-dialog .mud-dialog-actions {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .mud-snackbar-provider, [class*="mud-snackbar-location-bottom"] {
+        left: 8px;
+        right: 8px;
+        bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Rows of buttons and numbers */
+    .row-actions {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
+
+    .kpi-card {
+        padding: 14px;
+    }
+
+    .kpi-value {
+        font-size: 1.25rem;
+    }
+
+    .bars {
+        gap: 8px;
+    }
+
+    .step-label {
+        font-size: 11px;
+    }
+
+    .step-line {
+        margin: 0 6px;
+    }
+
+    .quick-grid {
+        gap: 8px;
+    }
+
+    .matrix {
+        min-width: 520px;
+    }
+
+    .role-count {
+        font-size: 1.3rem;
+    }
+
+    /* Pager: previous, current page, next */
+    .pager {
+        padding: 12px;
+    }
+
+    .pager-num:not(.active), .pager-gap {
+        display: none;
+    }
+
+    .denied-panel {
+        margin: 24px 4px;
+        padding: 24px 16px;
+    }
+}
+
+/* Under 600px MudBlazor turns tables into stacked cards; this makes them look like cards */
+@media (max-width: 599px) {
+    .app-table .mud-table-root .mud-table-body .mud-table-row {
+        border: 1px solid var(--mud-palette-lines-default);
+        border-radius: 12px;
+        margin: 0 10px 10px;
+        padding: 6px 2px;
+        background: var(--mud-palette-surface);
+    }
+
+    .app-table .mud-table-root .mud-table-body .mud-table-cell {
+        border-bottom: 0 !important;
+        padding: 6px 12px;
+    }
+
+    .stepper .step:not(.current):not(.done) .step-label {
+        display: none;
+    }
+}
+
+/* ---------- Sign-in pages on small screens ---------- */
+@media (max-width: 480px) {
+    .auth-shell {
+        justify-content: flex-start;
+        padding: 72px 12px 16px;
+    }
+
+    .auth-card {
+        padding: 24px 18px;
+        border-radius: 18px;
+    }
+
+    .auth-input, .auth-button {
+        font-size: 16px;
+    }
+
+    .auth-theme-toggle {
+        top: 12px;
+        right: 12px;
+        width: 40px;
+        height: 40px;
+    }
+}
+
+/* ---------- Payslip on screen (printing is unchanged) ---------- */
+@media screen and (max-width: 767px) {
+    .payslip-page {
+        padding: 16px 14px;
+        font-size: 12.5px;
+    }
+
+    .payslip-columns {
+        flex-direction: column;
+        gap: 14px;
+    }
+
+    .payslip-info, .payslip-info tbody, .payslip-info tr, .payslip-info td {
+        display: block;
+        width: 100%;
+    }
+
+        .payslip-info tr {
+            padding: 4px 0;
+            border-bottom: 1px dashed #e0e0e0;
+        }
+
+        .payslip-info td.lbl {
+            width: 100%;
+            padding-bottom: 0;
+            font-size: 11px;
+        }
+
+    .payslip-net {
+        font-size: 14px;
+    }
+}
+
+/* ---------- Touch screens: bigger targets, no sticky hover effects ---------- */
+@media (pointer: coarse) {
+    .side-link {
+        min-height: 44px;
+    }
+
+    .mud-icon-button {
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    .pill-tab, .pager-btn, .pager-num {
+        min-height: 40px;
+    }
+
+    .top-signout {
+        width: 42px;
+        height: 42px;
+    }
+}
+
+@media (hover: none) {
+    .side-link:hover, .kpi-card:hover, .quick-tile:hover, .preset:hover,
+    .side-todo-btn:hover, .auth-button:hover {
+        transform: none;
+    }
+}
+
+/* ---------- Phones turned sideways ---------- */
+@media (max-width: 767px) and (max-height: 480px) and (orientation: landscape) {
+    .bottom-nav {
+        height: 50px;
+    }
+
+    .bottom-link span {
+        display: none;
+    }
+
+    .app-topbar {
+        height: 48px;
+    }
+
+    .side-todo {
+        display: none;
+    }
+
+    .app-content {
+        padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    }
+}

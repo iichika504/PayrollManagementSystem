@@ -1,0 +1,459 @@
+﻿@page "/settings/appearance"
+@implements IDisposable
+@inject IPayrollSettingsService SettingsService
+@inject AppearanceState Appearance
+@inject ISnackbar Snackbar
+
+<PageTitle>Appearance - Payroll System</PageTitle>
+
+<PageHeader Title="Appearance" Subtitle="Make it yours: company name, logo, colors, font, and how the app looks on this device.">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" OnClick="DiscardAsync" Disabled="@(!_dirty)">Discard</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Save"
+                   OnClick="SaveAsync"
+                   Disabled="@(!_dirty || _saving)">
+            Save changes
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_draft is null)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+}
+else
+{
+    @if (_dirty)
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            You are previewing changes across the whole app. Save to keep them for everyone using this system.
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="3">
+
+        <MudItem xs="12" lg="7">
+            <MudStack Spacing="3">
+
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <h2 class="section-title mb-3">Brand</h2>
+
+                    <MudTextField T="string"
+                                  Value="_draft.CompanyName"
+                                  ValueChanged="OnCompanyNameChanged"
+                                  Label="Company name"
+                                  Variant="Variant.Outlined"
+                                  MaxLength="150"
+                                  Immediate="true"
+                                  Class="mb-4" />
+
+                    <div class="logo-row">
+                        <div class="logo-preview">
+                            @if (Appearance.HasLogo)
+                            {
+                                <img src="@($"/branding/logo?v={Appearance.LogoVersion}")" alt="Logo preview" />
+                            }
+                            else
+                            {
+                                <span>@BrandInitial</span>
+                            }
+                        </div>
+
+                        <div class="logo-actions">
+                            <InputFile @key="_fileKey"
+                                       OnChange="OnLogoSelected"
+                                       accept="image/png,image/jpeg,image/webp"
+                                       class="file-input"
+                                       disabled="@_uploading" />
+
+                            <div class="hint">PNG, JPG or WebP, up to 200 KB. The logo is saved as soon as you choose it.</div>
+
+                            @if (_uploading)
+                            {
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mt-2" />
+                            }
+
+                            @if (Appearance.HasLogo)
+                            {
+                                <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="RemoveLogoAsync">
+                                    Remove logo
+                                </MudButton>
+                            }
+                        </div>
+                    </div>
+                </MudPaper>
+
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <div class="section-head">
+                        <h2 class="section-title">Colors</h2>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ResetLook">Reset look</MudButton>
+                    </div>
+
+                    <div class="preset-grid">
+                        @foreach (Preset preset in Presets)
+                        {
+                            <button type="button" class="@PresetClass(preset)" @onclick="@(() => ApplyPreset(preset))">
+                                <span class="preset-dots">
+                                    <i style="background: @preset.Primary"></i>
+                                    <i style="background: @preset.Secondary"></i>
+                                </span>
+                                <span>@preset.Name</span>
+                            </button>
+                        }
+                    </div>
+
+                    <div class="color-row">
+                        <label class="color-field">
+                            <span>Primary</span>
+                            <input type="color" value="@_draft.PrimaryColor" @oninput="OnPrimaryInput" />
+                            <code>@_draft.PrimaryColor</code>
+                        </label>
+
+                        <label class="color-field">
+                            <span>Secondary</span>
+                            <input type="color" value="@_draft.SecondaryColor" @oninput="OnSecondaryInput" />
+                            <code>@_draft.SecondaryColor</code>
+                        </label>
+                    </div>
+                </MudPaper>
+
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <h2 class="section-title mb-3">Typography and shape</h2>
+
+                    <MudSelect T="string"
+                               Value="_draft.FontFamily"
+                               ValueChanged="OnFontChanged"
+                               Label="Font"
+                               Variant="Variant.Outlined"
+                               Class="mb-3">
+                        @foreach (string font in ThemeFactory.Fonts)
+                        {
+                            <MudSelectItem T="string" Value="@font">@font</MudSelectItem>
+                        }
+                    </MudSelect>
+
+                    <div class="font-sample">
+                        <div class="font-sample-big">The quick brown fox jumps over the lazy dog</div>
+                        <div class="font-sample-small">Net pay ₱12,345.67 · 0123456789</div>
+                    </div>
+
+                    <label class="range-field">
+                        <span>Corner roundness: @_draft.BorderRadius px</span>
+                        <input type="range" min="0" max="24" step="2" value="@_draft.BorderRadius" @oninput="OnRadiusInput" />
+                    </label>
+
+                    <div class="hint">Fonts load from Google Fonts. Without an internet connection, a system font is used instead.</div>
+                </MudPaper>
+                <AppearanceExtras Draft="_draft" Changed="Touch" />
+            </MudStack>
+        </MudItem>
+
+        <MudItem xs="12" lg="5">
+            <MudStack Spacing="3">
+
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <h2 class="section-title">This device</h2>
+                    <div class="hint mb-3">These settings are saved automatically to your account.</div>
+
+                    <div class="field-label">Theme</div>
+                    <div class="pill-tabs mb-4">
+                        <button type="button" class="@ModeClass(ThemeMode.Light)" @onclick="@(() => SetModeAsync(ThemeMode.Light))">Light</button>
+                        <button type="button" class="@ModeClass(ThemeMode.Dark)" @onclick="@(() => SetModeAsync(ThemeMode.Dark))">Dark</button>
+                        <button type="button" class="@ModeClass(ThemeMode.Auto)" @onclick="@(() => SetModeAsync(ThemeMode.Auto))">Auto</button>
+                    </div>
+
+                    <div class="field-label">Density</div>
+                    <div class="pill-tabs mb-4">
+                        <button type="button" class="@DensityClass(UiDensity.Comfortable)" @onclick="@(() => SetDensityAsync(UiDensity.Comfortable))">Comfortable</button>
+                        <button type="button" class="@DensityClass(UiDensity.Compact)" @onclick="@(() => SetDensityAsync(UiDensity.Compact))">Compact</button>
+                    </div>
+
+                    <MudSwitch T="bool"
+                               Value="Appearance.Animations"
+                               ValueChanged="SetAnimationsAsync"
+                               Label="Animations"
+                               Color="Color.Primary" />
+                </MudPaper>
+
+                <MudPaper Class="app-card pa-5" Elevation="0">
+                    <h2 class="section-title mb-3">Preview</h2>
+
+                    <div class="preview-kpi">
+                        <div class="kpi-icon"><MudIcon Icon="@Icons.Material.Filled.Payments" /></div>
+                        <div>
+                            <div class="kpi-label">Net pay</div>
+                            <div class="kpi-value">₱125,430.50</div>
+                            <div class="kpi-caption">Nov 16 - Nov 30, 2026</div>
+                        </div>
+                    </div>
+
+                    <div class="preview-row">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small">Primary</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" Size="Size.Small">Secondary</MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small">Outlined</MudButton>
+                    </div>
+
+                    <div class="preview-row">
+                        <span class="status-pill ok">Paid</span>
+                        <span class="status-pill warn">Draft</span>
+                        <span class="status-pill info">Unpaid</span>
+                    </div>
+
+                    <MudProgressLinear Value="68" Color="Color.Primary" Class="mt-3" />
+                </MudPaper>
+
+            </MudStack>
+        </MudItem>
+
+    </MudGrid>
+}
+
+@code {
+    private sealed record Preset(string Name, string Primary, string Secondary);
+
+    private static readonly Preset[] Presets =
+    {
+        new Preset("Indigo", "#4F46E5", "#0EA5E9"),
+        new Preset("Emerald", "#059669", "#0D9488"),
+        new Preset("Ocean", "#0369A1", "#06B6D4"),
+        new Preset("Sunset", "#EA580C", "#DB2777"),
+        new Preset("Rose", "#E11D48", "#7C3AED"),
+        new Preset("Graphite", "#334155", "#64748B")
+    };
+
+    private PayrollSettings? _draft;
+    private bool _dirty;
+    private bool _saving;
+    private bool _uploading;
+    private int _fileKey;
+
+    private string BrandInitial =>
+        string.IsNullOrWhiteSpace(_draft?.CompanyName)
+            ? "P"
+            : _draft!.CompanyName.Trim().Substring(0, 1).ToUpperInvariant();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _draft = (await SettingsService.GetAsync()).Clone();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load settings: {ex.Message}", Severity.Error);
+        }
+    }
+
+    // Marks the draft as changed and shows it across the whole app.
+    private void Touch()
+    {
+        if (_draft is null)
+            return;
+
+        _dirty = true;
+        Appearance.PreviewBranding(_draft.Clone());
+    }
+
+    private void OnCompanyNameChanged(string value)
+    {
+        if (_draft is null)
+            return;
+
+        _draft.CompanyName = value ?? "";
+        Touch();
+    }
+
+    private void OnFontChanged(string value)
+    {
+        if (_draft is null)
+            return;
+
+        _draft.FontFamily = ThemeFactory.SafeFont(value);
+        Touch();
+    }
+
+    private bool IsPreset(Preset preset) =>
+        _draft is not null
+        && string.Equals(_draft.PrimaryColor, preset.Primary, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(_draft.SecondaryColor, preset.Secondary, StringComparison.OrdinalIgnoreCase);
+
+    private string PresetClass(Preset preset) => IsPreset(preset) ? "preset selected" : "preset";
+
+    private void ApplyPreset(Preset preset)
+    {
+        if (_draft is null)
+            return;
+
+        _draft.PrimaryColor = preset.Primary;
+        _draft.SecondaryColor = preset.Secondary;
+        Touch();
+    }
+
+    private void OnPrimaryInput(ChangeEventArgs e)
+    {
+        if (_draft is null)
+            return;
+
+        _draft.PrimaryColor = ThemeFactory.SafeColor(e.Value?.ToString(), _draft.PrimaryColor);
+        Touch();
+    }
+
+    private void OnSecondaryInput(ChangeEventArgs e)
+    {
+        if (_draft is null)
+            return;
+
+        _draft.SecondaryColor = ThemeFactory.SafeColor(e.Value?.ToString(), _draft.SecondaryColor);
+        Touch();
+    }
+
+    private void OnRadiusInput(ChangeEventArgs e)
+    {
+        if (_draft is null)
+            return;
+
+        if (int.TryParse(e.Value?.ToString(), out int radius))
+            _draft.BorderRadius = Math.Clamp(radius, 0, 24);
+
+        Touch();
+    }
+
+    private void ResetLook()
+    {
+        if (_draft is null)
+            return;
+
+        _draft.PrimaryColor = ThemeFactory.DefaultPrimary;
+        _draft.SecondaryColor = ThemeFactory.DefaultSecondary;
+        _draft.FontFamily = ThemeFactory.DefaultFont;
+        _draft.BorderRadius = ThemeFactory.DefaultRadius;
+        Touch();
+    }
+
+    // ===== Logo: saved immediately, never part of the unsaved draft =====
+
+    private async Task OnLogoSelected(InputFileChangeEventArgs e)
+    {
+        IBrowserFile? file = null;
+
+        try
+        {
+            file = e.GetMultipleFiles(1).FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not read the selected file: {ex.Message}", Severity.Error);
+        }
+
+        if (file is null)
+        {
+            _fileKey++;
+            return;
+        }
+
+        if (file.Size > ThemeFactory.MaxLogoBytes)
+        {
+            Snackbar.Add("The logo must be 200 KB or smaller.", Severity.Warning);
+            _fileKey++;
+            return;
+        }
+
+        _uploading = true;
+
+        try
+        {
+            using Stream stream = file.OpenReadStream(ThemeFactory.MaxLogoBytes);
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+
+            string? error = await SettingsService.SaveLogoAsync(memory.ToArray());
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            await Appearance.RefreshLogoAsync();
+            Snackbar.Add("Logo saved.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save the logo: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _uploading = false;
+            _fileKey++;
+        }
+    }
+
+    private async Task RemoveLogoAsync()
+    {
+        try
+        {
+            await SettingsService.ClearLogoAsync();
+            await Appearance.RefreshLogoAsync();
+            Snackbar.Add("Logo removed.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not remove the logo: {ex.Message}", Severity.Error);
+        }
+    }
+
+    // ===== Save and discard =====
+
+    private async Task SaveAsync()
+    {
+        if (_draft is null)
+            return;
+
+        _saving = true;
+
+        try
+        {
+            await SettingsService.SaveBrandingAsync(_draft);
+            await Appearance.LoadBrandingAsync();
+
+            _draft = Appearance.Branding.Clone();
+            _dirty = false;
+
+            Snackbar.Add("Appearance saved.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task DiscardAsync()
+    {
+        await Appearance.LoadBrandingAsync();
+
+        _draft = Appearance.Branding.Clone();
+        _dirty = false;
+    }
+
+    // ===== Per-device preferences =====
+
+    private string ModeClass(ThemeMode mode) => Appearance.Mode == mode ? "pill-tab active" : "pill-tab";
+    private string DensityClass(UiDensity density) => Appearance.Density == density ? "pill-tab active" : "pill-tab";
+
+    private Task SetModeAsync(ThemeMode mode) => Appearance.SetModeAsync(mode);
+    private Task SetDensityAsync(UiDensity density) => Appearance.SetDensityAsync(density);
+    private Task SetAnimationsAsync(bool enabled) => Appearance.SetAnimationsAsync(enabled);
+
+    public void Dispose()
+    {
+        // Leaving the page with unsaved changes drops the preview.
+        if (_dirty)
+            _ = Appearance.LoadBrandingAsync();
+    }
+}

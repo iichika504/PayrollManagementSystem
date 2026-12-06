@@ -1,0 +1,135 @@
+﻿@page "/profile"
+@inject IAccountService Accounts
+@inject UserSession Session
+@inject AppearanceState Appearance
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>My account - Payroll System</PageTitle>
+
+<PageHeader Title="My account" Subtitle="Your sign-in details, your password and how the app looks for you." />
+
+<MudGrid Spacing="3">
+
+    <MudItem xs="12" md="6">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <h2 class="section-title mb-3">Sign-in details</h2>
+            <div class="key-field"><span>Name</span><strong>@Session.DisplayName</strong></div>
+            <div class="key-field"><span>Username</span><strong>@Session.Username</strong></div>
+            <div class="key-field"><span>Account type</span><strong>@RoleInfo.Name(Session.Role)</strong></div>
+            <div class="hint mt-2">@RoleInfo.Summary(Session.Role)</div>
+        </MudPaper>
+
+        <MudPaper Class="app-card pa-5 mt-3" Elevation="0">
+            <h2 class="section-title">Appearance</h2>
+            <div class="hint mb-3">Saved to your account, so it follows you to any browser.</div>
+
+            <div class="field-label">Theme</div>
+            <div class="pill-tabs mb-4">
+                <button type="button" class="@ModeClass(ThemeMode.Light)" @onclick="@(() => Appearance.SetModeAsync(ThemeMode.Light))">Light</button>
+                <button type="button" class="@ModeClass(ThemeMode.Dark)" @onclick="@(() => Appearance.SetModeAsync(ThemeMode.Dark))">Dark</button>
+                <button type="button" class="@ModeClass(ThemeMode.Auto)" @onclick="@(() => Appearance.SetModeAsync(ThemeMode.Auto))">Auto</button>
+            </div>
+
+            <div class="field-label">Density</div>
+            <div class="pill-tabs mb-4">
+                <button type="button" class="@DensityClass(UiDensity.Comfortable)" @onclick="@(() => Appearance.SetDensityAsync(UiDensity.Comfortable))">Comfortable</button>
+                <button type="button" class="@DensityClass(UiDensity.Compact)" @onclick="@(() => Appearance.SetDensityAsync(UiDensity.Compact))">Compact</button>
+            </div>
+
+            <MudSwitch T="bool" Value="Appearance.Animations" ValueChanged="@(on => Appearance.SetAnimationsAsync(on))"
+                       Label="Animations" Color="Color.Primary" />
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <h2 class="section-title mb-3">Change password</h2>
+
+            <MudTextField @bind-Value="_current" Label="Current password" Variant="Variant.Outlined"
+                          InputType="@(_showCurrent? InputType.Text: InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showCurrent? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="ToggleCurrent"
+                          AdornmentAriaLabel="Show or hide the password"
+                          Class="mb-3" />
+
+            <MudTextField @bind-Value="_new" Label="New password" Variant="Variant.Outlined"
+                          InputType="@(_showNew? InputType.Text: InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showNew? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="ToggleNew"
+                          AdornmentAriaLabel="Show or hide the password"
+                          HelperText="Letters and numbers, and not your username."
+                          Class="mb-3" />
+
+            <MudTextField @bind-Value="_confirm" Label="Confirm new password" Variant="Variant.Outlined"
+                          InputType="@(_showConfirm? InputType.Text: InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showConfirm? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="ToggleConfirm"
+                          AdornmentAriaLabel="Show or hide the password"
+                          Class="mb-3" />
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ChangeAsync" Disabled="_saving">
+                Change password
+            </MudButton>
+
+            <div class="hint mt-2">After changing it, you will be signed out and asked to sign in again.</div>
+        </MudPaper>
+    </MudItem>
+
+</MudGrid>
+
+@code {
+    private string _current = "";
+    private string _new = "";
+    private string _confirm = "";
+    private bool _showCurrent;
+    private bool _showNew;
+    private bool _showConfirm;
+    private bool _saving;
+
+    private string ModeClass(ThemeMode mode) => Appearance.Mode == mode ? "pill-tab active" : "pill-tab";
+    private string DensityClass(UiDensity density) => Appearance.Density == density ? "pill-tab active" : "pill-tab";
+
+    private void ToggleCurrent() => _showCurrent = !_showCurrent;
+    private void ToggleNew() => _showNew = !_showNew;
+    private void ToggleConfirm() => _showConfirm = !_showConfirm;
+
+    private async Task ChangeAsync()
+    {
+        if (_new != _confirm)
+        {
+            Snackbar.Add("The new passwords do not match.", Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+
+        try
+        {
+            string? error = await Accounts.ChangePasswordAsync(_current, _new);
+
+            if (error is not null)
+            {
+                Snackbar.Add(error, Severity.Warning);
+                return;
+            }
+
+            Snackbar.Add("Password changed. Please sign in again.", Severity.Success);
+            _current = _new = _confirm = "";
+
+            await Task.Delay(1200);
+            Navigation.NavigateTo("/account/login", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not change the password: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

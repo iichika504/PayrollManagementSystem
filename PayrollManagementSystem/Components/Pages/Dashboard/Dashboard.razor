@@ -1,0 +1,351 @@
+﻿@page "/"
+@inject IEmployeeService EmployeeService
+@inject IPayrollService PayrollService
+@inject AppearanceState Appearance
+@inject ISnackbar Snackbar
+@inject UserSession Session
+
+<PageTitle>Dashboard - Payroll System</PageTitle>
+
+<PageHeader Title="@Greeting" Subtitle="@TodayText">
+    <Actions>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Href="/payroll">
+            New payroll run
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudGrid Spacing="3">
+
+    <MudItem xs="12" sm="6" lg="3">
+        <MudPaper Class="app-card kpi-card" Elevation="0">
+            <div class="kpi-icon"><MudIcon Icon="@Icons.Material.Filled.People" /></div>
+            <div>
+                <div class="kpi-label">Active employees</div>
+                <div class="kpi-value">@(_loading ? "…" : _active.ToString())<span class="kpi-unit"> / @(_loading ? "…" : _total.ToString())</span></div>
+                <div class="kpi-caption">registered in total</div>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" lg="3">
+        <MudPaper Class="app-card kpi-card" Elevation="0">
+            <div class="kpi-icon tone-green"><MudIcon Icon="@Icons.Material.Filled.Payments" /></div>
+            <div>
+                <div class="kpi-label">Gross payroll</div>
+                <div class="kpi-value">@(_latest is null ? "₱0.00" : Peso(Gross(_latest)))</div>
+                <div class="kpi-caption">@LatestCaption</div>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" lg="3">
+        <MudPaper Class="app-card kpi-card" Elevation="0">
+            <div class="kpi-icon tone-amber"><MudIcon Icon="@Icons.Material.Filled.TrendingDown" /></div>
+            <div>
+                <div class="kpi-label">Total deductions</div>
+                <div class="kpi-value">@(_latest is null ? "₱0.00" : Peso(Deductions(_latest)))</div>
+                <div class="kpi-caption">@LatestCaption</div>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" lg="3">
+        <MudPaper Class="app-card kpi-card" Elevation="0">
+            <div class="kpi-icon tone-blue"><MudIcon Icon="@Icons.Material.Filled.AccountBalanceWallet" /></div>
+            <div>
+                <div class="kpi-label">Net pay</div>
+                <div class="kpi-value">@(_latest is null ? "₱0.00" : Peso(Net(_latest)))</div>
+                <div class="kpi-caption">@LatestCaption</div>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" lg="8">
+        <MudStack Spacing="3">
+
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <div class="section-head">
+                    <h2 class="section-title">Payroll pipeline</h2>
+                    @if (_latest is not null)
+                    {
+                        <span class="@StageClass(_latest)">@StageText(_latest)</span>
+                    }
+                </div>
+
+                @if (_latest is null)
+                {
+                    <p class="muted">No payroll run yet. Create your first run to see it move from Draft to Finalized to Paid.</p>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/payroll">Create first run</MudButton>
+                }
+                else
+                {
+                    <p class="muted">@PeriodText(_latest) · @_latest.Payslips.Count payslips</p>
+
+                    <div class="stepper">
+                        <div class="@StepClass(true, !_isFinalized)">
+                            <span class="step-dot">✓</span>
+                            <span class="step-label">Computed</span>
+                        </div>
+                        <span class="@(_isFinalized ? "step-line done" : "step-line")"></span>
+                        <div class="@StepClass(_isFinalized, _isFinalized && !_isPaid)">
+                            <span class="step-dot">@(_isFinalized ? "✓" : "2")</span>
+                            <span class="step-label">Finalized</span>
+                        </div>
+                        <span class="@(_isPaid ? "step-line done" : "step-line")"></span>
+                        <div class="@StepClass(_isPaid, false)">
+                            <span class="step-dot">@(_isPaid ? "✓" : "3")</span>
+                            <span class="step-label">Paid</span>
+                        </div>
+                    </div>
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               EndIcon="@Icons.Material.Filled.ArrowForward"
+                               Href="@NextHref"
+                               Class="mt-3">
+                        @NextText
+                    </MudButton>
+                }
+            </MudPaper>
+
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <div class="section-head">
+                    <h2 class="section-title">Net pay by payroll run</h2>
+                    <span class="muted">Latest @BarRuns.Count</span>
+                </div>
+
+                @if (BarRuns.Count == 0)
+                {
+                    <p class="muted">Charts appear after your first payroll run.</p>
+                }
+                else
+                {
+                    <div class="bars">
+                        @foreach (PayrollRun run in BarRuns)
+                        {
+                            decimal net = Net(run);
+                            int percent = BarMax == 0m ? 6 : Math.Max(6, (int)Math.Round(net / BarMax * 100m));
+
+                            <div class="bar-col">
+                                <div class="bar-track">
+                                    <div class="bar" style="height: @(percent)%;" title="@PeriodText(run): @Peso(net)"></div>
+                                </div>
+                                <span class="bar-label">@run.PeriodEnd.ToString("MMM d")</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </MudPaper>
+
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <div class="section-head">
+                    <h2 class="section-title">Recent payroll runs</h2>
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Href="/payroll">View all</MudButton>
+                </div>
+
+                @if (_runs.Count == 0)
+                {
+                    <p class="muted">No payroll runs yet.</p>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="mini-table">
+                            <thead>
+                                <tr>
+                                    <th>Period</th>
+                                    <th>Status</th>
+                                    <th>Employees</th>
+                                    <th class="num">Net pay</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (PayrollRun run in _runs.Take(5))
+                                {
+                                    <tr>
+                                        <td><a href="@($"/payroll/{run.Id}")">@PeriodText(run)</a></td>
+                                        <td><span class="@StageClass(run)">@StageText(run)</span></td>
+                                        <td>@run.Payslips.Count</td>
+                                        <td class="num">@Peso(Net(run))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </MudPaper>
+
+        </MudStack>
+    </MudItem>
+
+    <MudItem xs="12" lg="4">
+        <MudStack Spacing="3">
+
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <h2 class="section-title mb-3">Quick actions</h2>
+                <div class="quick-grid">
+                    <a class="quick-tile" href="/employees/create">
+                        <MudIcon Icon="@Icons.Material.Filled.PersonAdd" Class="quick-icon" />
+                        <span class="quick-title">Add employee</span>
+                        <span class="quick-sub">Register a new hire</span>
+                    </a>
+                    <a class="quick-tile" href="/attendance">
+                        <MudIcon Icon="@Icons.Material.Filled.AccessTime" Class="quick-icon" />
+                        <span class="quick-title">Attendance</span>
+                        <span class="quick-sub">Record today's time</span>
+                    </a>
+                    <a class="quick-tile" href="/payroll">
+                        <MudIcon Icon="@Icons.Material.Filled.Payments" Class="quick-icon" />
+                        <span class="quick-title">Run payroll</span>
+                        <span class="quick-sub">Compute and finalize</span>
+                    </a>
+                    <a class="quick-tile" href="/reports">
+                        <MudIcon Icon="@Icons.Material.Filled.Assessment" Class="quick-icon" />
+                        <span class="quick-title">Reports</span>
+                        <span class="quick-sub">Register and totals</span>
+                    </a>
+                </div>
+            </MudPaper>
+
+            <MudPaper Class="app-card pa-5" Elevation="0">
+                <h2 class="section-title mb-3">Needs attention</h2>
+
+                @if (!HasAttention)
+                {
+                    <p class="muted">Nothing is waiting for you.</p>
+                }
+
+                @if (_drafts > 0)
+                {
+                    <a class="todo-item" href="/payroll">
+                        <span class="status-pill warn">Draft</span>
+                        <span>@_drafts payroll @(_drafts == 1 ? "run" : "runs") to review and finalize</span>
+                    </a>
+                }
+
+                @if (_unpaid > 0)
+                {
+                    <a class="todo-item" href="/payroll">
+                        <span class="status-pill info">Unpaid</span>
+                        <span>@_unpaid finalized @(_unpaid == 1 ? "run" : "runs") not yet marked as paid</span>
+                    </a>
+                }
+
+                @if (IsDefaultBranding)
+                {
+                    <a class="todo-item" href="/settings/appearance">
+                        <span class="status-pill off">Tip</span>
+                        <span>Add your company name and logo</span>
+                    </a>
+                }
+            </MudPaper>
+
+        </MudStack>
+    </MudItem>
+
+</MudGrid>
+
+@code {
+    private bool _loading = true;
+    private int _total;
+    private int _active;
+    private List<PayrollRun> _runs = new();
+    private PayrollRun? _latest;
+
+    private bool _isFinalized;
+    private bool _isPaid;
+    private int _drafts;
+    private int _unpaid;
+
+    private static string GreetingWord
+    {
+        get
+        {
+            int hour = DateTime.Now.Hour;
+            return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+        }
+    }
+
+    private string Greeting => $"{GreetingWord}, {Session.DisplayName}";
+    //private string Greeting => $"{GreetingWord}, Administrator";
+    private static string TodayText => DateTime.Now.ToString("dddd, MMMM d, yyyy");
+
+    private string LatestCaption =>
+        _latest is null ? "No payroll run yet" : PeriodText(_latest);
+
+    private List<PayrollRun> BarRuns => _runs.Take(6).Reverse().ToList();
+    private decimal BarMax => BarRuns.Count == 0 ? 0m : BarRuns.Max(Net);
+
+    private bool HasAttention => _drafts > 0 || _unpaid > 0 || IsDefaultBranding;
+
+    private bool IsDefaultBranding =>
+        string.IsNullOrWhiteSpace(Appearance.Branding.CompanyName)
+        || Appearance.Branding.CompanyName == "Your Company Name";
+
+    private string NextText =>
+        _latest is null ? ""
+        : !_isFinalized ? "Review and finalize"
+        : !_isPaid ? "Mark as paid"
+        : "View payslips";
+
+    private string NextHref =>
+        _latest is null ? "/payroll"
+        : !_isFinalized || !_isPaid ? $"/payroll/{_latest.Id}"
+        : "/payslips";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var employees = await EmployeeService.GetAllAsync();
+            _total = employees.Count;
+            _active = employees.Count(e => e.IsActive);
+
+            _runs = await PayrollService.GetRunsAsync();
+            _latest = _runs.FirstOrDefault();
+
+            _drafts = _runs.Count(r => r.Status == PayrollStatus.Draft);
+            _unpaid = _runs.Count(r => r.Status == PayrollStatus.Finalized && !r.PaidAt.HasValue);
+
+            if (_latest is not null)
+            {
+                _isFinalized = _latest.Status == PayrollStatus.Finalized;
+                _isPaid = _latest.PaidAt.HasValue;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load the dashboard: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static decimal Gross(PayrollRun run) => run.Payslips.Sum(p => p.GrossPay);
+    private static decimal Deductions(PayrollRun run) => run.Payslips.Sum(p => p.TotalDeductions);
+    private static decimal Net(PayrollRun run) => run.Payslips.Sum(p => p.NetPay);
+
+    private static string PeriodText(PayrollRun run) =>
+        $"{run.PeriodStart:MMM dd} - {run.PeriodEnd:MMM dd, yyyy}";
+
+    private static string StageText(PayrollRun run) =>
+        run.Status == PayrollStatus.Draft ? "Draft"
+        : run.PaidAt.HasValue ? "Paid"
+        : "Finalized · Unpaid";
+
+    private static string StageClass(PayrollRun run) =>
+        run.Status == PayrollStatus.Draft ? "status-pill warn"
+        : run.PaidAt.HasValue ? "status-pill ok"
+        : "status-pill info";
+
+    private static string StepClass(bool done, bool current) =>
+        done ? "step done" : current ? "step current" : "step";
+
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+}

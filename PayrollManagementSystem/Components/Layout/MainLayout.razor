@@ -1,0 +1,514 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IPayrollService PayrollService
+@inject AppearanceState Appearance
+@inject UserSession Session
+@inject IPermissionService PermissionSvc
+
+<MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDark" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<style>@((MarkupString)ThemeCss)</style>
+
+<div class="@ShellClass">
+
+    <aside class="app-sidebar" aria-label="Main navigation">
+
+        <div class="side-brand">
+            @if (Appearance.HasLogo)
+            {
+                <img class="brand-img" src="@($"/branding/logo?v={Appearance.LogoVersion}")" alt="Company logo" />
+            }
+            else
+            {
+                <div class="brand-mark">@BrandInitial</div>
+            }
+
+            <div class="brand-meta nav-label">
+                <span class="brand-name">@BrandName</span>
+                <span class="brand-sub">Payroll system</span>
+            </div>
+        </div>
+
+        <NavMenu @key="NavKey" />
+
+        @if (Session.Can(Permissions.PayrollView))
+        {
+            <div class="side-todo nav-label">
+                <div class="side-todo-title">Payroll to-do</div>
+
+                @if (AttentionCount == 0)
+                {
+                    <div class="side-todo-text">All caught up. Nothing needs your attention.</div>
+                }
+                else
+                {
+                    <div class="side-todo-text">
+                        @if (_drafts > 0)
+                        {
+                            <span>@_drafts draft @Plural(_drafts, "run", "runs")</span>
+                        }
+                        @if (_drafts > 0 && _unpaid > 0)
+                        {
+                            <span> · </span>
+                        }
+                        @if (_unpaid > 0)
+                        {
+                            <span>@_unpaid unpaid</span>
+                        }
+                    </div>
+                }
+
+                <a class="side-todo-btn" href="/payroll">Open payroll</a>
+            </div>
+        }
+
+    </aside>
+
+    <div class="app-backdrop" @onclick="CloseMobile"></div>
+
+    <div class="app-main">
+
+        <header class="app-topbar">
+
+            <MudIconButton Icon="@Icons.Material.Filled.MenuOpen"
+                           OnClick="ToggleCollapsedAsync"
+                           Title="Collapse or expand the menu"
+                           Class="top-btn hb-desktop" />
+
+            <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                           OnClick="ToggleMobile"
+                           Title="Open the menu"
+                           Class="top-btn hb-mobile" />
+
+            <span class="top-brand">@BrandName</span>
+
+            <div class="top-spacer"></div>
+
+            <span class="top-date">
+                <MudIcon Icon="@Icons.Material.Filled.CalendarToday" Size="Size.Small" />
+                @TodayText
+            </span>
+
+            @if (HasQuickAdd)
+            {
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <ActivatorContent>
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Class="top-quick">
+                            <span class="quick-text">Quick add</span>
+                        </MudButton>
+                    </ActivatorContent>
+                    <ChildContent>
+                        @if (Session.Can(Permissions.EmployeesManage))
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.PersonAdd" Href="/employees/create">Add employee</MudMenuItem>
+                        }
+                        @if (Session.Can(Permissions.AttendanceView))
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.EventAvailable" Href="/attendance">Record attendance</MudMenuItem>
+                        }
+                        @if (Session.Can(Permissions.PayrollView))
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Payments" Href="/payroll">New payroll run</MudMenuItem>
+                        }
+                        @if (Session.Can(Permissions.PayItemsManage))
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Tune" Href="/settings/pay-items">Add pay item</MudMenuItem>
+                        }
+                    </ChildContent>
+                </MudMenu>
+            }
+
+            <MudTooltip Text="@(Appearance.IsDark ? "Switch to light mode" : "Switch to dark mode")">
+                <MudIconButton @key="Appearance.IsDark"
+                               Icon="@(Appearance.IsDark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                               OnClick="ToggleThemeAsync"
+                               Class="top-btn theme-toggle" />
+            </MudTooltip>
+
+            @if (Session.Can(Permissions.PayrollView))
+            {
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <ActivatorContent>
+                        <MudBadge Content="@AttentionCount"
+                                  Visible="@(AttentionCount > 0)"
+                                  Color="Color.Error"
+                                  Overlap="true"
+                                  Class="@(AttentionCount > 0 ? "bell-attention" : "")">
+                            <MudIconButton Icon="@Icons.Material.Filled.Notifications" Class="top-btn" />
+                        </MudBadge>
+                    </ActivatorContent>
+                    <ChildContent>
+                        @if (AttentionCount == 0)
+                        {
+                            <MudMenuItem Disabled="true">You're all caught up</MudMenuItem>
+                        }
+                        else
+                        {
+                            @if (_drafts > 0)
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.EditNote" Href="/payroll">
+                                    @_drafts draft payroll @Plural(_drafts, "run", "runs") to review and finalize
+                                </MudMenuItem>
+                            }
+                            @if (_unpaid > 0)
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.Payments" Href="/payroll">
+                                    @_unpaid finalized @Plural(_unpaid, "run", "runs") not yet marked as paid
+                                </MudMenuItem>
+                            }
+                        }
+                    </ChildContent>
+                </MudMenu>
+            }
+
+            <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                <ActivatorContent>
+                    <div class="user-chip">
+                        <MudAvatar Size="Size.Small" Color="Color.Primary">@UserInitial</MudAvatar>
+                        <div class="user-meta">
+                            <span class="user-name">@Session.DisplayName</span>
+                            <span class="user-role">@RoleInfo.Name(Session.Role)</span>
+                        </div>
+                    </div>
+                </ActivatorContent>
+                <ChildContent>
+                    <MudMenuItem Icon="@Icons.Material.Filled.Person" Href="/profile">My account</MudMenuItem>
+                    @if (Session.Can(Permissions.SettingsAppearance))
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Palette" Href="/settings/appearance">Appearance</MudMenuItem>
+                    }
+                    @if (Session.Can(Permissions.SettingsPayroll))
+                    {
+                        <MudMenuItem Icon="@Icons.Material.Filled.Settings" Href="/settings/payroll">Payroll settings</MudMenuItem>
+                    }
+                </ChildContent>
+            </MudMenu>
+
+            <form method="post" action="/account/logout" class="top-form">
+                <button type="submit" class="top-signout" title="Sign out" aria-label="Sign out">
+                    <MudIcon Icon="@Icons.Material.Filled.Logout" Size="Size.Small" />
+                </button>
+            </form>
+
+        </header>
+
+        <main class="app-content">
+            <div class="page-enter" @key="Navigation.Uri">
+                @if (_state == AccessState.Allowed)
+                {
+                    <ErrorBoundary @ref="_errorBoundary">
+                        <ChildContent>
+                            @Body
+                        </ChildContent>
+                        <ErrorContent Context="exception">
+                            <MudAlert Severity="Severity.Error" Class="mb-3">
+                                Something went wrong on this page.
+                                <br />
+                                <span class="mud-typography-caption">@exception.Message</span>
+                            </MudAlert>
+                            <MudButton Variant="Variant.Outlined" OnClick="RecoverFromError">Try again</MudButton>
+                        </ErrorContent>
+                    </ErrorBoundary>
+                }
+                else if (_state == AccessState.Denied)
+                {
+                    <div class="denied-panel">
+                        <MudIcon Icon="@(_featureOff? Icons.Material.Filled.ToggleOff : Icons.Material.Filled.Lock)" Class="denied-icon" />
+                        <h2>@(_featureOff ? "This feature is turned off" : "You don't have access to this page")</h2>
+                        <p>
+                            @(_featureOff
+                                                    ? "The administrator has switched this part of the system off for everyone."
+                                                    : $"Your account type is {RoleInfo.Name(Session.Role)}. Ask the administrator if you need access.")
+                    </p>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@Session.HomePath">Go to my home page</MudButton>
+                </div>
+                                }
+            </div>
+        </main>
+
+    </div>
+
+    <nav class="bottom-nav" aria-label="Quick navigation">
+        @foreach (BottomItem item in BottomItems)
+        {
+            <NavLink class="bottom-link" href="@item.Href" Match="@(item.Exact? NavLinkMatch.All: NavLinkMatch.Prefix)">
+                <MudIcon Icon="@item.Icon" />
+                <span>@item.Label</span>
+            </NavLink>
+        }
+
+        <button type="button" class="bottom-link" @onclick="ToggleMobile" aria-label="Open the menu">
+            <MudIcon Icon="@Icons.Material.Filled.Menu" />
+            <span>Menu</span>
+        </button>
+    </nav>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">✕</span>
+</div>
+
+@code {
+    private enum AccessState { Checking, Allowed, Denied }
+
+    private sealed record BottomItem(string Href, string Label, string Icon, bool Exact);
+
+    private MudTheme _theme = ThemeFactory.Build(new PayrollSettings());
+    private ErrorBoundary? _errorBoundary;
+    private AccessState _state = AccessState.Checking;
+    private bool _featureOff;
+    private bool _isDark;
+    private bool _mobileOpen;
+    private int _drafts;
+    private int _unpaid;
+    private string _loadedFont = "";
+
+    private int AttentionCount => _drafts + _unpaid;
+
+    private static string TodayText => DateTime.Today.ToString("ddd, MMM d");
+
+    private static readonly string[] NavPermissions =
+    {
+        Permissions.DashboardView, Permissions.EmployeesView, Permissions.DepartmentsView,
+        Permissions.AttendanceView, Permissions.AccountsInvite, Permissions.TeamView,
+        Permissions.PayrollView, Permissions.PayslipsView, Permissions.ContributionsView,
+        Permissions.ReportsView, Permissions.MyProfile, Permissions.PayItemsManage,
+        Permissions.SettingsPayroll, Permissions.SettingsAppearance, Permissions.SystemUsers,
+        Permissions.SystemAccess, Permissions.SystemSecurity, Permissions.SystemAudit,
+        Permissions.LeaveApprove, Permissions.CorrectionsReview, Permissions.DocumentsManage,
+        Permissions.MyLeave, Permissions.MyCorrections, Permissions.MyDocuments,
+        Permissions.OvertimeApprove, Permissions.MyOvertime
+    };
+
+    // Changes only when the visible menu would change, so the menu is rebuilt once after sign-in
+    // and not on every page change.
+    private string NavKey =>
+        (Session.IsAuthenticated ? "in" : "out") + "|" + Session.EmployeeId + "|"
+        + new string(NavPermissions.Select(p => Session.Can(p) ? '1' : '0').ToArray());
+
+    private string ShellClass =>
+        "app-shell"
+        + (Appearance.SidebarCollapsed ? " collapsed" : "")
+        + (_mobileOpen ? " mobile-open" : "")
+        + (Appearance.Branding.SidebarStyle == 1 ? " sidebar-flat" : "")
+        + (Appearance.Branding.CardStyle == 1 ? " cards-outlined" : Appearance.Branding.CardStyle == 2 ? " cards-flat" : "");
+
+    private string BrandName =>
+        string.IsNullOrWhiteSpace(Appearance.Branding.CompanyName)
+            ? "Payroll System"
+            : Appearance.Branding.CompanyName.Trim();
+
+    private string BrandInitial => BrandName.Substring(0, 1).ToUpperInvariant();
+
+    private string UserInitial =>
+        string.IsNullOrWhiteSpace(Session.DisplayName) ? "?" : Session.DisplayName.Trim().Substring(0, 1).ToUpperInvariant();
+
+    private bool HasQuickAdd =>
+        Session.Can(Permissions.EmployeesManage) || Session.Can(Permissions.AttendanceView)
+        || Session.Can(Permissions.PayrollView) || Session.Can(Permissions.PayItemsManage);
+
+    // The four most useful shortcuts for this account type, shown in the phone's bottom bar.
+    private List<BottomItem> BottomItems
+    {
+        get
+        {
+            var candidates = new List<(string Permission, BottomItem Item)>
+            {
+                (Permissions.DashboardView, new BottomItem("/", "Home", Icons.Material.Filled.Dashboard, true)),
+                (Permissions.EmployeesView, new BottomItem("/employees", "Employees", Icons.Material.Filled.People, false)),
+                (Permissions.PayrollView, new BottomItem("/payroll", "Payroll", Icons.Material.Filled.Payments, false)),
+                (Permissions.ReportsView, new BottomItem("/reports", "Reports", Icons.Material.Filled.Assessment, false)),
+                (Permissions.TeamView, new BottomItem("/team", "My team", Icons.Material.Filled.Groups, false)),
+                (Permissions.LeaveApprove, new BottomItem("/leave", "Leave", Icons.Material.Filled.EventAvailable, false)),
+                (Permissions.OvertimeApprove, new BottomItem("/overtime", "Overtime", Icons.Material.Filled.MoreTime, false)),
+                (Permissions.MyProfile, new BottomItem("/my", "Portal", Icons.Material.Filled.Badge, true)),
+                (Permissions.MyLeave, new BottomItem("/my/leave", "My leave", Icons.Material.Filled.BeachAccess, false)),
+                (Permissions.MyDocuments, new BottomItem("/my/documents", "Documents", Icons.Material.Filled.Folder, false)),
+                (Permissions.SystemUsers, new BottomItem("/admin/users", "Users", Icons.Material.Filled.ManageAccounts, false)),
+                (Permissions.SystemSecurity, new BottomItem("/admin/control", "Control", Icons.Material.Filled.Security, false)),
+                (Permissions.SystemAudit, new BottomItem("/admin/audit", "Audit", Icons.Material.Filled.History, false))
+            };
+
+            return candidates.Where(c => Session.Can(c.Permission)).Select(c => c.Item).Take(4).ToList();
+        }
+    }
+
+    // Colors, font and roundness are validated before they are written into the page.
+    private string ThemeCss
+    {
+        get
+        {
+            PayrollSettings b = Appearance.Branding;
+            string font = ThemeFactory.FontStack(ThemeFactory.SafeFont(b.FontFamily));
+            string primary = ThemeFactory.SafeColor(b.PrimaryColor, ThemeFactory.DefaultPrimary);
+            string secondary = ThemeFactory.SafeColor(b.SecondaryColor, ThemeFactory.DefaultSecondary);
+            int radius = Math.Clamp(b.BorderRadius, 0, 24);
+            string scale = (Math.Clamp(b.FontScale, 90, 120) / 100.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+            return $":root{{--app-font:{font};--app-radius:{radius}px;--brand:{primary};--brand-2:{secondary};--font-scale:{scale};}}";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Appearance.Changed += OnAppearanceChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+        Session.Changed += OnSessionChanged;
+
+        await Session.EnsureAsync();
+        await Appearance.LoadBrandingAsync();
+        await Appearance.LoadPreferencesAsync();
+
+        _theme = ThemeFactory.Build(Appearance.Branding);
+        _isDark = Appearance.IsDark;
+
+        await LoadAttentionAsync();
+    }
+
+    // Runs on the first render and every time the page changes: decides whether this user may see it.
+    protected override async Task OnParametersSetAsync()
+    {
+        await EvaluateAsync();
+    }
+
+    private async Task EvaluateAsync()
+    {
+        await Session.EnsureAsync();
+
+        if (!Session.IsAuthenticated)
+        {
+            _state = AccessState.Checking;
+            Navigation.NavigateTo("/account/login?returnUrl=" + Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri)), forceLoad: true);
+            return;
+        }
+
+        string path = new Uri(Navigation.Uri).AbsolutePath;
+
+        // A user without a dashboard goes to their own home page instead.
+        if (AccessMap.IsRoot(path) && !Session.Can(Permissions.DashboardView) && Session.HomePath != "/")
+        {
+            Navigation.NavigateTo(Session.HomePath, replace: true);
+            return;
+        }
+
+        AccessRule rule = AccessMap.Resolve(path);
+
+        bool allowed = rule.Kind switch
+        {
+            AccessRuleKind.Public => true,
+            AccessRuleKind.Permission => Session.Can(rule.Permission!),
+            _ => Session.IsSuperAdmin
+        };
+
+        _featureOff = false;
+
+        if (!allowed && rule.Permission is string permission)
+        {
+            PermissionInfo? info = PermissionCatalog.Find(permission);
+            _featureOff = info is not null && !PermissionSvc.IsFeatureEnabled(info.Feature);
+        }
+
+        _state = allowed ? AccessState.Allowed : AccessState.Denied;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await Appearance.ApplyClientAsync();
+
+        string font = ThemeFactory.SafeFont(Appearance.Branding.FontFamily);
+
+        if (font != _loadedFont)
+        {
+            _loadedFont = font;
+
+            try
+            {
+                await JS.InvokeVoidAsync("payrollUi.loadFont", font);
+            }
+            catch (Exception)
+            {
+                // Offline or blocked: the fallback fonts are used.
+            }
+        }
+    }
+
+    private void OnAppearanceChanged()
+    {
+        _theme = ThemeFactory.Build(Appearance.Branding);
+        _isDark = Appearance.IsDark;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // The account was disabled or its password changed: check again and sign out if needed.
+    private void OnSessionChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await EvaluateAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task ToggleCollapsedAsync() =>
+        await Appearance.SetSidebarCollapsedAsync(!Appearance.SidebarCollapsed);
+
+    private void ToggleMobile() => _mobileOpen = !_mobileOpen;
+
+    private void CloseMobile() => _mobileOpen = false;
+
+    private async Task ToggleThemeAsync() =>
+        await Appearance.SetModeAsync(Appearance.IsDark ? ThemeMode.Light : ThemeMode.Dark);
+
+    private async Task LoadAttentionAsync()
+    {
+        if (!Session.Can(Permissions.PayrollView))
+            return;
+
+        try
+        {
+            PayrollAttention attention = await PayrollService.GetAttentionAsync();
+            _drafts = attention.Drafts;
+            _unpaid = attention.Unpaid;
+        }
+        catch (Exception)
+        {
+            _drafts = 0;
+            _unpaid = 0;
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _mobileOpen = false;
+
+        _ = InvokeAsync(async () =>
+        {
+            await LoadAttentionAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void RecoverFromError() => _errorBoundary?.Recover();
+
+    private static string Plural(int count, string singular, string plural) =>
+        count == 1 ? singular : plural;
+
+    public void Dispose()
+    {
+        Appearance.Changed -= OnAppearanceChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+        Session.Changed -= OnSessionChanged;
+    }
+}

@@ -1,0 +1,196 @@
+﻿@page "/admin/system"
+@inject ISecuritySettingsService SecurityService
+@inject IBackupService BackupService
+@inject UserSession Session
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Security and backups - Payroll System</PageTitle>
+
+<PageHeader Title="Security and backups" Subtitle="Sign-in rules, access key lifetime and database backups." />
+
+<MudGrid Spacing="3">
+
+    <MudItem xs="12" lg="6">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <h2 class="section-title mb-3">Security rules</h2>
+
+            @if (_settings is null)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+            }
+            else
+            {
+                <MudGrid>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_settings.KeyExpiryMinutes" Label="Access key lifetime (minutes)"
+                                         Variant="Variant.Outlined" Min="5" Max="10080" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_settings.SessionHours" Label="Session length (hours)"
+                                         Variant="Variant.Outlined" Min="1" Max="72" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_settings.MaxFailedAttempts" Label="Wrong attempts before lock"
+                                         Variant="Variant.Outlined" Min="3" Max="10" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_settings.LockoutMinutes" Label="Lock time (minutes)"
+                                         Variant="Variant.Outlined" Min="1" Max="1440" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_settings.MinPasswordLength" Label="Minimum password length"
+                                         Variant="Variant.Outlined" Min="8" Max="64" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving">
+                    Save security rules
+                </MudButton>
+
+                <div class="hint mt-3">
+                    Wrong attempts also revoke an access key. Locked accounts can be unlocked by you or by HR (employee accounts).
+                </div>
+            }
+        </MudPaper>
+
+        <MudPaper Class="app-card pa-5 mt-3" Elevation="0">
+            <h2 class="section-title mb-2">Forgot the Super Administrator password?</h2>
+            <p class="hint">
+                Create an empty file named <b>reset-superadmin.txt</b> next to <b>payroll.db</b> and restart the app.
+                A new key is printed in the console and saved to <b>superadmin-key.txt</b>. Use it on
+                <b>/account/activate</b> with the username <b>superadmin</b>. This works only for someone with access to the computer.
+            </p>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" lg="6">
+        <MudPaper Class="app-card pa-5" Elevation="0">
+            <div class="section-head">
+                <h2 class="section-title">Database backups</h2>
+                @if (Session.Can(Permissions.SystemDatabase))
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Backup"
+                               OnClick="CreateBackupAsync" Disabled="_backingUp">
+                        Create backup
+                    </MudButton>
+                }
+            </div>
+
+            @if (_backups.Count == 0)
+            {
+                <p class="muted">No backups yet.</p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table class="mini-table">
+                        <thead>
+                            <tr><th>File</th><th>Created</th><th class="num">Size</th><th></th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (BackupFile file in _backups)
+                            {
+                                <tr>
+                                    <td>@file.Name</td>
+                                    <td>@file.CreatedAt.ToString("MMM dd, yyyy h:mm tt")</td>
+                                    <td class="num">@(Math.Max(1, file.SizeBytes / 1024)) KB</td>
+                                    <td class="num">
+                                        <a href="@($"/admin/backups/{file.Name}")" download>Download</a>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                                       Title="Delete" OnClick="@(() => DeleteBackupAsync(file))" />
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <div class="hint mt-3">
+                Backups are saved in the <b>Backups</b> folder next to the app. Copy them to another drive regularly.
+                To restore one, close the app, replace <b>payroll.db</b> with the backup copy (renamed to payroll.db), then start the app.
+            </div>
+        </MudPaper>
+    </MudItem>
+
+</MudGrid>
+
+@code {
+    private SecuritySettings? _settings;
+    private List<BackupFile> _backups = new();
+    private bool _saving;
+    private bool _backingUp;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _settings = await SecurityService.GetAsync();
+            _backups = BackupService.List();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load settings: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_settings is null)
+            return;
+
+        _saving = true;
+
+        try
+        {
+            string? error = await SecurityService.SaveAsync(_settings);
+            Snackbar.Add(error ?? "Security rules saved.", error is null ? Severity.Success : Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CreateBackupAsync()
+    {
+        _backingUp = true;
+
+        try
+        {
+            string? error = await BackupService.CreateAsync();
+
+            if (error is not null)
+                Snackbar.Add(error, Severity.Warning);
+            else
+                Snackbar.Add("Backup created.", Severity.Success);
+
+            _backups = BackupService.List();
+        }
+        finally
+        {
+            _backingUp = false;
+        }
+    }
+
+    private async Task DeleteBackupAsync(BackupFile file)
+    {
+        bool? confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete backup", $"Delete {file.Name}?", yesText: "Delete", cancelText: "Cancel");
+
+        if (confirmed != true)
+            return;
+
+        string? error = await BackupService.DeleteAsync(file.Name);
+
+        if (error is not null)
+            Snackbar.Add(error, Severity.Warning);
+
+        _backups = BackupService.List();
+    }
+}

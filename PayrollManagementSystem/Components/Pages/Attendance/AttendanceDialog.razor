@@ -1,0 +1,84 @@
+﻿<MudDialog>
+    <DialogContent>
+        <MudSelect T="int"
+                   @bind-Value="Record.EmployeeId"
+                   Label="Employee"
+                   Variant="Variant.Outlined"
+                   Disabled="@(Record.Id != 0)"
+                   Error="_employeeError"
+                   ErrorText="Please select an employee."
+                   Class="mb-3">
+            @foreach (var emp in Employees)
+            {
+                <MudSelectItem T="int" Value="emp.Id">@emp.Lastname, @emp.Firstname</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudDatePicker @bind-Date="_date"
+                       Label="Date"
+                       Variant="Variant.Outlined"
+                       Class="mb-3" />
+
+        <MudStack Row="true" Class="mb-3">
+            <MudTimePicker @bind-Time="Record.TimeIn"
+                           Label="Time In"
+                           Variant="Variant.Outlined"
+                           AmPm="true" />
+            <MudTimePicker @bind-Time="Record.TimeOut"
+                           Label="Time Out"
+                           Variant="Variant.Outlined"
+                           AmPm="true" />
+        </MudStack>
+
+        <MudSelect T="AttendanceStatus"
+                   @bind-Value="Record.Status"
+                   Label="Status"
+                   Variant="Variant.Outlined"
+                   Class="mb-3">
+            @foreach (var status in Enum.GetValues<AttendanceStatus>())
+            {
+                <MudSelectItem T="AttendanceStatus" Value="status">@status</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudTextField @bind-Value="Record.Remarks"
+                      Label="Remarks"
+                      Variant="Variant.Outlined"
+                      MaxLength="250" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public AttendanceRecord Record { get; set; } = new();
+
+    [Parameter]
+    public List<Employee> Employees { get; set; } = new();
+
+    private DateTime? _date;
+    private bool _employeeError;
+
+    protected override void OnInitialized()
+    {
+        _date = Record.Date;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Submit()
+    {
+        _employeeError = Record.EmployeeId == 0;
+        if (_employeeError)
+            return;
+
+        Record.Date = _date ?? DateTime.Today;
+        MudDialog.Close(DialogResult.Ok(Record));
+    }
+}

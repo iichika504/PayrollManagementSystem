@@ -1,0 +1,63 @@
+﻿@page "/my/documents"
+@inject IDocumentService Documents
+@inject ISnackbar Snackbar
+
+<PageTitle>My documents - Payroll System</PageTitle>
+
+<PageHeader Title="My documents" Subtitle="Documents shared with you or with everyone, for example policies and forms." />
+
+<MudPaper Class="app-card" Elevation="0">
+    <MudTable Items="_items" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+        <HeaderContent>
+            <MudTh>Document</MudTh>
+            <MudTh>Shared with</MudTh>
+            <MudTh>Added</MudTh>
+            <MudTh Style="text-align: right;">Size</MudTh>
+            <MudTh Style="text-align: right;">Download</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Document">
+                <div class="person-meta">
+                    <span class="person-name">@context.Title</span>
+                    <span class="person-sub">@(string.IsNullOrWhiteSpace(context.Description) ? context.FileName : context.Description)</span>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Shared with">@(context.Audience == "Everyone" ? "Everyone" : "Only you")</MudTd>
+            <MudTd DataLabel="Added">@context.UploadedAt.ToLocalTime().ToString("MMM dd, yyyy")</MudTd>
+            <MudTd DataLabel="Size" Style="text-align: right;">@StatusUi.FileSize(context.Size)</MudTd>
+            <MudTd DataLabel="Download">
+                <div class="row-actions">
+                    <a class="link-button" href="@($"/documents/download/{context.Id}")" download>Download</a>
+                </div>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Filled.Folder" Size="Size.Large" />
+                <div class="empty-title">No documents yet</div>
+                <div class="empty-sub">HR will add documents here when they are available.</div>
+            </div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private List<DocumentRow> _items = new();
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _items = await Documents.GetMineAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load documents: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

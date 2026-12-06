@@ -1,0 +1,172 @@
+﻿@inject IAccountService Accounts
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (Row is null)
+        {
+            <MudTextField @bind-Value="_username" Label="Username" Variant="Variant.Outlined" MaxLength="30" Class="mb-3"
+                          HelperText="3 to 30 characters: letters, numbers, dot, dash, underscore." />
+            <MudTextField @bind-Value="_displayName" Label="Full name" Variant="Variant.Outlined" MaxLength="100" Class="mb-3" />
+        }
+        else
+        {
+            <MudText Class="mb-3"><b>@Row.DisplayName</b> (@Row.Username)</MudText>
+        }
+
+        @if (Row is null || Row.Role != AppRole.SuperAdmin)
+        {
+            <MudSelect T="AppRole" @bind-Value="_role" Label="Account type" Variant="Variant.Outlined" Class="mb-3">
+                <MudSelectItem T="AppRole" Value="AppRole.HrAdmin">HR / Payroll Administrator</MudSelectItem>
+                <MudSelectItem T="AppRole" Value="AppRole.Supervisor">Department Supervisor</MudSelectItem>
+                @if (Row is not null && Row.EmployeeId is not null)
+                {
+                    <MudSelectItem T="AppRole" Value="AppRole.Employee">Employee</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        @if (Row is null)
+        {
+            <MudSelect T="int?" @bind-Value="_employeeId" Label="Link to an employee record (optional)"
+                       Variant="Variant.Outlined" Clearable="true" Class="mb-3">
+                @foreach (Employee employee in Employees)
+                {
+                    <MudSelectItem T="int?" Value="@((int?)employee.Id)">@employee.Lastname, @employee.Firstname</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        @if (_role == AppRole.Supervisor)
+        {
+            <div class="field-label">Departments this supervisor can see</div>
+            @foreach (Department department in Departments)
+            {
+                <div>
+                    <MudSwitch T="bool"
+                               Value="@_departmentIds.Contains(department.Id)"
+                               ValueChanged="@(on => ToggleDepartment(department.Id, on))"
+                               Label="@department.Name"
+                               Color="Color.Primary" />
+                </div>
+            }
+
+            @if (Departments.Count == 0)
+            {
+                <div class="hint">No departments exist yet.</div>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_saving">
+            @(Row is null ? "Create account" : "Save changes")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public AccountRow? Row { get; set; }
+
+    [Parameter]
+    public List<Employee> Employees { get; set; } = new();
+
+    [Parameter]
+    public List<Department> Departments { get; set; } = new();
+
+    private string _username = "";
+    private string _displayName = "";
+    private AppRole _role = AppRole.HrAdmin;
+    private int? _employeeId;
+    private readonly HashSet<int> _departmentIds = new();
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Row is null)
+            return;
+
+        _role = Row.Role;
+
+        if (Row.Role == AppRole.Supervisor)
+        {
+            foreach (int id in await Accounts.GetSupervisorDepartmentsAsync(Row.Id))
+                _departmentIds.Add(id);
+        }
+    }
+
+    private void ToggleDepartment(int id, bool on)
+    {
+        if (on)
+            _departmentIds.Add(id);
+        else
+            _departmentIds.Remove(id);
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+
+        try
+        {
+            if (Row is null)
+            {
+                KeyIssueResult result = await Accounts.CreateStaffAccountAsync(new StaffAccountRequest
+                {
+                    Username = _username,
+                    DisplayName = _displayName,
+                    Role = _role,
+                    EmployeeId = _employeeId,
+                    DepartmentIds = _departmentIds.ToList()
+                });
+
+                if (!result.Success)
+                {
+                    Snackbar.Add(result.Error, Severity.Warning);
+                    return;
+                }
+
+                MudDialog.Close(DialogResult.Ok(result));
+                return;
+            }
+
+            if (Row.Role != AppRole.SuperAdmin && _role != Row.Role)
+            {
+                string? roleError = await Accounts.ChangeRoleAsync(Row.Id, _role);
+
+                if (roleError is not null)
+                {
+                    Snackbar.Add(roleError, Severity.Warning);
+                    return;
+                }
+            }
+
+            if (_role == AppRole.Supervisor)
+            {
+                string? departmentError = await Accounts.SetSupervisorDepartmentsAsync(Row.Id, _departmentIds);
+
+                if (departmentError is not null)
+                {
+                    Snackbar.Add(departmentError, Severity.Warning);
+                    return;
+                }
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not save: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

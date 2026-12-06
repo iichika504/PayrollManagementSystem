@@ -1,0 +1,178 @@
+﻿@page "/team"
+@inject ITeamService TeamService
+@inject UserSession Session
+@inject ISnackbar Snackbar
+
+<PageTitle>My team - Payroll System</PageTitle>
+
+<PageHeader Title="My team" Subtitle="The employees and attendance of the departments assigned to you. Salary details are not shown here." />
+
+@if (_departments.Count == 0 && !_loading)
+{
+    <MudAlert Severity="Severity.Info">
+        No departments are assigned to your account yet. Ask the administrator to assign them.
+    </MudAlert>
+}
+else
+{
+    <MudPaper Class="app-card" Elevation="0">
+
+        <div class="card-toolbar">
+            <div class="pill-tabs">
+                <button type="button" class="@TabClass("members")" @onclick="@(() => SetTab("members"))">Members <span class="pill-count">@_members.Count</span></button>
+                @if (Session.Can(Permissions.TeamAttendance))
+                {
+                    <button type="button" class="@TabClass("attendance")" @onclick="@(() => SetTab("attendance"))">Attendance</button>
+                }
+            </div>
+
+            <MudSelect T="int?" Value="_departmentId" ValueChanged="OnDepartmentChanged" Label="Department"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="max-width: 240px;">
+                @foreach (Department department in _departments)
+                {
+                    <MudSelectItem T="int?" Value="@((int?)department.Id)">@department.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_tab == "attendance")
+            {
+                <MudDatePicker Date="_date" DateChanged="OnDateChanged" Label="Date" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Style="max-width: 190px;" />
+            }
+        </div>
+
+        @if (_tab == "members")
+        {
+            <MudTable Items="_members" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+                <HeaderContent>
+                    <MudTh>Employee</MudTh>
+                    <MudTh>Position</MudTh>
+                    <MudTh>Department</MudTh>
+                    <MudTh>Phone</MudTh>
+                    <MudTh>Hired</MudTh>
+                    <MudTh>Status</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Employee">
+                        <div class="person-meta">
+                            <span class="person-name">@context.Name</span>
+                            <span class="person-sub">@context.EmployeeNo</span>
+                        </div>
+                    </MudTd>
+                    <MudTd DataLabel="Position">@(string.IsNullOrWhiteSpace(context.Position) ? "-" : context.Position)</MudTd>
+                    <MudTd DataLabel="Department">@context.Department</MudTd>
+                    <MudTd DataLabel="Phone">@context.Phone</MudTd>
+                    <MudTd DataLabel="Hired">@context.DateHired.ToString("MMM dd, yyyy")</MudTd>
+                    <MudTd DataLabel="Status"><span class="@(context.IsActive ? "status-pill ok" : "status-pill off")">@(context.IsActive ? "Active" : "Inactive")</span></MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="empty-state"><div class="empty-title">No employees in your departments</div></div>
+                </NoRecordsContent>
+            </MudTable>
+        }
+        else
+        {
+            <MudTable Items="_attendance" Loading="_loading" Hover="true" Elevation="0" Class="app-table">
+                <HeaderContent>
+                    <MudTh>Employee</MudTh>
+                    <MudTh>Department</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Time in</MudTh>
+                    <MudTh>Time out</MudTh>
+                    <MudTh Style="text-align: right;">Hours</MudTh>
+                    <MudTh>Remarks</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Employee">@context.Name</MudTd>
+                    <MudTd DataLabel="Department">@context.Department</MudTd>
+                    <MudTd DataLabel="Status"><span class="@StatusClass(context.Status)">@context.Status</span></MudTd>
+                    <MudTd DataLabel="Time in">@FormatTime(context.TimeIn)</MudTd>
+                    <MudTd DataLabel="Time out">@FormatTime(context.TimeOut)</MudTd>
+                    <MudTd DataLabel="Hours" Style="text-align: right;">@context.Hours.ToString("0.00")</MudTd>
+                    <MudTd DataLabel="Remarks">@context.Remarks</MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <div class="empty-state"><div class="empty-title">No attendance recorded for this date</div></div>
+                </NoRecordsContent>
+            </MudTable>
+        }
+
+    </MudPaper>
+}
+
+@code {
+    private List<Department> _departments = new();
+    private List<TeamMember> _members = new();
+    private List<TeamAttendanceRow> _attendance = new();
+    private string _tab = "members";
+    private int? _departmentId;
+    private DateTime? _date = DateTime.Today;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _departments = await TeamService.GetMyDepartmentsAsync();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load your team: {ex.Message}", Severity.Error);
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            if (_tab == "members")
+                _members = await TeamService.GetMembersAsync(_departmentId);
+            else
+                _attendance = await TeamService.GetAttendanceAsync(_date ?? DateTime.Today, _departmentId);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Could not load data: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private string TabClass(string tab) => _tab == tab ? "pill-tab active" : "pill-tab";
+
+    private async Task SetTab(string tab)
+    {
+        _tab = tab;
+        await LoadAsync();
+    }
+
+    private async Task OnDepartmentChanged(int? id)
+    {
+        _departmentId = id;
+        await LoadAsync();
+    }
+
+    private async Task OnDateChanged(DateTime? date)
+    {
+        _date = date;
+        await LoadAsync();
+    }
+
+    private static string FormatTime(TimeSpan? time) =>
+        time is { } t ? DateTime.Today.Add(t).ToString("hh:mm tt") : "-";
+
+    private static string StatusClass(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "status-pill ok",
+        AttendanceStatus.Late => "status-pill warn",
+        AttendanceStatus.Absent => "status-pill danger",
+        AttendanceStatus.HalfDay => "status-pill info",
+        _ => "status-pill off"
+    };
+}

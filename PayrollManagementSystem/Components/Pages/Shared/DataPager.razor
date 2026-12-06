@@ -1,0 +1,96 @@
+﻿<div class="pager">
+    <span class="pager-info">@InfoText</span>
+
+    <div class="pager-controls">
+        <button type="button" class="pager-btn" disabled="@(Page <= 1)" @onclick="@(() => GoTo(Page - 1))">
+            <MudIcon Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small" />
+            <span class="pager-btn-text">Previous</span>
+        </button>
+
+        @foreach (int? entry in PageNumbers())
+        {
+            if (entry is null)
+            {
+                <span class="pager-gap">…</span>
+            }
+            else
+            {
+                int number = entry.Value;
+                <button type="button" class="@(number == Page ? "pager-num active" : "pager-num")" @onclick="@(() => GoTo(number))">@number</button>
+            }
+        }
+
+        <button type="button" class="pager-btn" disabled="@(Page >= PageCount)" @onclick="@(() => GoTo(Page + 1))">
+            <span class="pager-btn-text">Next</span>
+            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" />
+        </button>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public int Page { get; set; } = 1;
+
+    [Parameter]
+    public EventCallback<int> PageChanged { get; set; }
+
+    [Parameter]
+    public int PageSize { get; set; } = 10;
+
+    [Parameter]
+    public int TotalItems { get; set; }
+
+    private int PageCount =>
+        Math.Max(1, (int)Math.Ceiling(TotalItems / (double)Math.Max(1, PageSize)));
+
+    private string InfoText
+    {
+        get
+        {
+            if (TotalItems == 0)
+                return "No records";
+
+            int from = (Page - 1) * PageSize + 1;
+            int to = Math.Min(Page * PageSize, TotalItems);
+            return $"Showing {from}-{to} of {TotalItems}";
+        }
+    }
+
+    // A null entry means "..." between page numbers.
+    private IEnumerable<int?> PageNumbers()
+    {
+        int total = PageCount;
+
+        if (total <= 7)
+        {
+            for (int i = 1; i <= total; i++)
+                yield return i;
+
+            yield break;
+        }
+
+        yield return 1;
+
+        int start = Math.Max(2, Page - 1);
+        int end = Math.Min(total - 1, Page + 1);
+
+        if (start > 2)
+            yield return null;
+
+        for (int i = start; i <= end; i++)
+            yield return i;
+
+        if (end < total - 1)
+            yield return null;
+
+        yield return total;
+    }
+
+    private async Task GoTo(int page)
+    {
+        int target = Math.Clamp(page, 1, PageCount);
+
+        if (target != Page)
+            await PageChanged.InvokeAsync(target);
+    }
+}

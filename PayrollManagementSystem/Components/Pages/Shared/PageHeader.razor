@@ -1,0 +1,43 @@
+﻿<div class="page-header">
+    <div class="page-header-text">
+        @if (!string.IsNullOrWhiteSpace(BackHref))
+        {
+            <a class="back-link" href="@BackHref">
+                <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" />
+                <span>@(BackText ?? "Back")</span>
+            </a>
+        }
+
+        <h1 class="page-title">@Title</h1>
+
+        @if (!string.IsNullOrWhiteSpace(Subtitle))
+        {
+            <p class="page-subtitle">@Subtitle</p>
+        }
+    </div>
+
+    @if (Actions is not null)
+    {
+        <div class="page-header-actions">
+            @Actions
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    // Set on any page you open from a list, so there is always one obvious way back.
+    [Parameter]
+    public string? BackHref { get; set; }
+
+    [Parameter]
+    public string? BackText { get; set; }
+
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+}

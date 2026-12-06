@@ -1,0 +1,169 @@
+﻿<div class="payslip-page">
+
+    <div class="payslip-header">
+
+        @if (!string.IsNullOrEmpty(Settings.LogoDataUrl))
+        {
+            <img class="payslip-logo" src="@($"/branding/logo?v={Settings.LogoDataUrl.Length}")" alt="" />
+        }
+
+        <div class="payslip-company">@CompanyName</div>
+        @if (!string.IsNullOrWhiteSpace(Settings.CompanyAddress))
+        {
+            <div class="payslip-address">@Settings.CompanyAddress</div>
+        }
+        <div class="payslip-title">PAYSLIP</div>
+    </div>
+
+    <table class="payslip-info">
+        <tr>
+            <td class="lbl">Employee</td>
+            <td>@Payslip.EmployeeName</td>
+            <td class="lbl">Pay period</td>
+            <td>@Run.PeriodStart.ToString("MMM dd, yyyy") - @Run.PeriodEnd.ToString("MMM dd, yyyy")</td>
+        </tr>
+        <tr>
+            <td class="lbl">Employee no.</td>
+            <td>@EmployeeNo</td>
+            <td class="lbl">Pay date</td>
+            <td>@Run.PayDate.ToString("MMM dd, yyyy")</td>
+        </tr>
+        <tr>
+            <td class="lbl">Position</td>
+            <td>@Dash(Payslip.Position)</td>
+            <td class="lbl">Pay basis</td>
+            <td>@RateText</td>
+        </tr>
+        <tr>
+            <td class="lbl">Department</td>
+            <td>@Dash(Payslip.Department)</td>
+            <td class="lbl">Payslip no.</td>
+            <td>@SlipNo</td>
+        </tr>
+    </table>
+
+    <div class="payslip-columns">
+
+        <div class="payslip-col">
+            <table class="payslip-lines">
+                <thead>
+                    <tr>
+                        <th>Earnings</th>
+                        <th class="amt">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Earnings)
+                    {
+                        <tr>
+                            <td>@line.Description</td>
+                            <td class="amt">@Peso(line.Amount)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td>Gross pay</td>
+                        <td class="amt">@Peso(Payslip.GrossPay)</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <div class="payslip-col">
+            <table class="payslip-lines">
+                <thead>
+                    <tr>
+                        <th>Deductions</th>
+                        <th class="amt">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in Deductions)
+                    {
+                        <tr>
+                            <td>@line.Description</td>
+                            <td class="amt">@Peso(line.Amount)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td>Total deductions</td>
+                        <td class="amt">@Peso(Payslip.TotalDeductions)</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+    </div>
+
+    <div class="payslip-net">
+        <span>NET PAY</span>
+        <span>@Peso(Payslip.NetPay)</span>
+    </div>
+
+    <div class="payslip-meta">
+        Taxable income this period: @Peso(Payslip.TaxableIncome)
+        @if (!string.IsNullOrEmpty(PaymentText))
+        {
+            <div class="payslip-meta">@PaymentText</div>
+        }
+    </div>
+
+    <div class="payslip-footer">
+        This is a computer-generated payslip. Please report any discrepancy to the payroll department.
+    </div>
+
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Payslip Payslip { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public PayrollRun Run { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public PayrollSettings Settings { get; set; } = default!;
+
+    private IEnumerable<PayslipLine> Earnings =>
+        Payslip.Lines.Where(l => l.Kind == PayItemKind.Earning).OrderBy(l => l.Id);
+
+    private IEnumerable<PayslipLine> Deductions =>
+        Payslip.Lines.Where(l => l.Kind == PayItemKind.Deduction).OrderBy(l => l.Id);
+
+    private string CompanyName =>
+        string.IsNullOrWhiteSpace(Settings.CompanyName) ? "Company Name" : Settings.CompanyName;
+
+    private string EmployeeNo => $"EMP-{Payslip.EmployeeId:D4}";
+
+    private string SlipNo => $"PS-{Run.PeriodEnd:yyyyMMdd}-{Payslip.EmployeeId:D4}";
+
+    private string RateText =>
+        $"{Peso(Payslip.Rate)} {(Payslip.PayType == PayType.Daily ? "per day" : "per month")}";
+
+    private static string Dash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "-" : value;
+
+    private static string Peso(decimal amount) => $"₱{amount:N2}";
+
+    private string PaymentText
+    {
+        get
+        {
+            if (!Run.PaidAt.HasValue)
+                return "";
+
+            string text = "Paid on " + Run.PaidAt.Value.ToString("MMM dd, yyyy");
+
+            if (!string.IsNullOrWhiteSpace(Run.PaymentMethod))
+                text += " via " + Run.PaymentMethod;
+
+            if (!string.IsNullOrWhiteSpace(Run.PaymentReference))
+                text += " (Ref: " + Run.PaymentReference + ")";
+
+            return text;
+        }
+    }
+}
