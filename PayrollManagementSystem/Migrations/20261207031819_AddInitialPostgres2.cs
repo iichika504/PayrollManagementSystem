@@ -5,7 +5,7 @@
 namespace PayrollManagementSystem.Migrations
 {
     /// <inheritdoc />
-    public partial class AddAccessControl : Migration
+    public partial class AddInitialPostgres2 : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

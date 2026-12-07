@@ -59,27 +59,13 @@ public static class DefaultData
 
 public static class BackupFiles
 {
-    public static async Task<string> CreateAsync(ApplicationDbContext db, string folder, bool auto)
-    {
-        Directory.CreateDirectory(folder);
-
-        string name = $"payroll-{(auto ? "auto-" : "")}{DateTime.Now:yyyyMMdd-HHmmss}.db";
-        string path = Path.Combine(folder, name);
-
-        // Quotes and braces are escaped because the path is placed inside a SQL command.
-        string escaped = path.Replace("'", "''").Replace("{", "{{").Replace("}", "}}");
-
-        await db.Database.ExecuteSqlRawAsync($"VACUUM INTO '{escaped}'");
-        return name;
-    }
-
-    // Keeps the newest automatic backups. Manual backups are never removed.
+    // Keeps the newest automatic backups. Manual and pre-upgrade backups are never removed.
     public static void Prune(string folder, int keep)
     {
         if (!Directory.Exists(folder))
             return;
 
-        var old = new DirectoryInfo(folder).GetFiles("payroll-auto-*.db")
+        var old = new DirectoryInfo(folder).GetFiles("payroll-auto-*.dump")
             .OrderByDescending(f => f.CreationTimeUtc)
             .Skip(Math.Max(1, keep))
             .ToList();
@@ -100,13 +86,14 @@ public static class BackupFiles
 public sealed class BackupWorker : BackgroundService
 {
     private readonly IDbContextFactory<ApplicationDbContext> _factory;
-    private readonly IWebHostEnvironment _env;
+    private readonly PgBackupTool _tool;
     private readonly ILogger<BackupWorker> _logger;
+    private DateTime _retryAfter = DateTime.MinValue;
 
-    public BackupWorker(IDbContextFactory<ApplicationDbContext> factory, IWebHostEnvironment env, ILogger<BackupWorker> logger)
+    public BackupWorker(IDbContextFactory<ApplicationDbContext> factory, PgBackupTool tool, ILogger<BackupWorker> logger)
     {
         _factory = factory;
-        _env = env;
+        _tool = tool;
         _logger = logger;
     }
 
@@ -142,6 +129,9 @@ public sealed class BackupWorker : BackgroundService
 
     private async Task RunOnceAsync(CancellationToken token)
     {
+        if (DateTime.Now < _retryAfter)
+            return;
+
         await using var db = await _factory.CreateDbContextAsync(token);
 
         SecuritySettings? settings = await db.SecuritySettings.OrderBy(s => s.Id).FirstOrDefaultAsync(token);
@@ -156,14 +146,21 @@ public sealed class BackupWorker : BackgroundService
         if (settings.LastAutoBackupAt is DateTime last && last.ToLocalTime().Date == now.Date)
             return;
 
-        string folder = BackupService.GetFolder(_env);
-        string name = await BackupFiles.CreateAsync(db, folder, auto: true);
+        string name = $"payroll-auto-{now:yyyyMMdd-HHmmss}.dump";
+        string? error = await _tool.DumpAsync(name, token);
+
+        if (error is not null)
+        {
+            _retryAfter = DateTime.Now.AddHours(1);
+            _logger.LogWarning("Automatic backup failed: {Message}", error);
+            return;
+        }
 
         settings.LastAutoBackupAt = DateTime.UtcNow;
         db.AuditLogs.Add(new AuditLog { Username = "system", Action = "backup.auto", Target = name });
         await db.SaveChangesAsync(token);
 
-        BackupFiles.Prune(folder, settings.BackupKeepCount);
+        BackupFiles.Prune(_tool.Folder, settings.BackupKeepCount);
     }
 }
 
@@ -190,16 +187,16 @@ public sealed class ControlService : IControlService
     private readonly UserSession _session;
     private readonly IAuditService _audit;
     private readonly SystemState _state;
-    private readonly IWebHostEnvironment _env;
+    private readonly PgBackupTool _tool;
 
     public ControlService(IDbContextFactory<ApplicationDbContext> factory, UserSession session,
-        IAuditService audit, SystemState state, IWebHostEnvironment env)
+        IAuditService audit, SystemState state, PgBackupTool tool)
     {
         _factory = factory;
         _session = session;
         _audit = audit;
         _state = state;
-        _env = env;
+        _tool = tool;
     }
 
     private async Task<bool> AllowedAsync(string permission)
@@ -277,53 +274,43 @@ public sealed class ControlService : IControlService
 
         await using var db = await _factory.CreateDbContextAsync();
 
-        string file = "";
-
-        try
-        {
-            file = Path.GetFullPath(db.Database.GetDbConnection().DataSource);
-        }
-        catch (Exception)
-        {
-        }
-
-        long size = !string.IsNullOrEmpty(file) && File.Exists(file) ? new FileInfo(file).Length : 0;
-
+        long size = 0;
+        int constraintProblems = -1;
         string integrity;
+        string label = _tool.DatabaseLabel;
 
         try
         {
-            List<string> lines = await db.Database
-                .SqlQueryRaw<string>("SELECT integrity_check AS Value FROM pragma_integrity_check()")
-                .ToListAsync();
+            size = (await db.Database
+                .SqlQueryRaw<long>("SELECT pg_database_size(current_database()) AS \"Value\"")
+                .ToListAsync()).FirstOrDefault();
 
-            integrity = lines.Count == 1 && lines[0] == "ok" ? "ok" : string.Join("; ", lines.Take(5));
+            int invalidIndexes = (await db.Database
+                .SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM pg_index WHERE NOT indisvalid")
+                .ToListAsync()).FirstOrDefault();
+
+            constraintProblems = (await db.Database
+                .SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM pg_constraint WHERE NOT convalidated")
+                .ToListAsync()).FirstOrDefault();
+
+            string version = (await db.Database
+                .SqlQueryRaw<string>("SELECT current_setting('server_version') AS \"Value\"")
+                .ToListAsync()).FirstOrDefault() ?? "";
+
+            label += $" (PostgreSQL {version})";
+            integrity = invalidIndexes == 0 ? "ok" : $"{invalidIndexes} invalid index(es). Rebuild them with REINDEX.";
         }
         catch (Exception ex)
         {
             integrity = "The check could not run: " + ex.Message;
         }
 
-        int foreignKeyProblems;
-
-        try
-        {
-            List<int> counts = await db.Database
-                .SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_foreign_key_check()")
-                .ToListAsync();
-
-            foreignKeyProblems = counts.FirstOrDefault();
-        }
-        catch (Exception)
-        {
-            foreignKeyProblems = -1;
-        }
-
-        string folder = BackupService.GetFolder(_env);
-        FileInfo[] backups = Directory.Exists(folder) ? new DirectoryInfo(folder).GetFiles("payroll-*.db") : Array.Empty<FileInfo>();
+        FileInfo[] backups = Directory.Exists(_tool.Folder)
+            ? new DirectoryInfo(_tool.Folder).GetFiles("payroll-*.dump")
+            : Array.Empty<FileInfo>();
 
         return new HealthReport(
-            file, size, integrity, foreignKeyProblems,
+            label, size, integrity, constraintProblems,
             await db.Employees.CountAsync(),
             await db.UserAccounts.CountAsync(),
             await db.UserAccounts.CountAsync(a => a.Status == AccountStatus.Active),

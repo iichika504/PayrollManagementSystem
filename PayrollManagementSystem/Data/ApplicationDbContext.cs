@@ -211,6 +211,23 @@ namespace PayrollManagementSystem.Data
                 entity.HasOne(o => o.Employee).WithMany()
                     .HasForeignKey(o => o.EmployeeId).OnDelete(DeleteBehavior.Cascade);
             });
+            // PostgreSQL: store every DateTime as "timestamp without time zone", exactly as written.
+            foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+            {
+                foreach (var property in entityType.GetProperties())
+                {
+                    if (property.ClrType == typeof(DateTime))
+                    {
+                        property.SetColumnType("timestamp without time zone");
+                        property.SetValueConverter(UnspecifiedDateTime.Converter);
+                    }
+                    else if (property.ClrType == typeof(DateTime?))
+                    {
+                        property.SetColumnType("timestamp without time zone");
+                        property.SetValueConverter(UnspecifiedDateTime.NullableConverter);
+                    }
+                }
+            }
         }
     }
 }

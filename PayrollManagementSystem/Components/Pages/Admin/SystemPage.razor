@@ -49,7 +49,9 @@
                 </MudButton>
 
                 <div class="hint mt-3">
-                    Wrong attempts also revoke an access key. Locked accounts can be unlocked by you or by HR (employee accounts).
+                    Backups are PostgreSQL dump files in the <b>Backups</b> folder next to the app. Copy them to another drive regularly.
+                    To restore one, close the app and run in a terminal:
+                    <code>pg_restore --clean --if-exists --no-owner -h localhost -U payroll_app -d payroll_db "Backups\file.dump"</code>
                 </div>
             }
         </MudPaper>

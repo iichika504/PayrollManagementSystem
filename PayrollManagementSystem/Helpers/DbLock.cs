@@ -6,16 +6,15 @@ namespace PayrollManagementSystem.Helpers;
 
 public static class DbLock
 {
+    private const long PayrollLockKey = 727001;
+
     // Use as: await using var tx = await DbLock.BeginWriteAsync(db); ... await tx.CommitAsync();
-    // An early return without CommitAsync undoes everything.
-    // Never write the audit log (another connection) before CommitAsync: it would wait for this lock.
+    // An early return without CommitAsync undoes everything. The lock is released automatically.
+    // Never write the audit log (another connection) before CommitAsync: it would not see these changes yet.
     public static async Task<IDbContextTransaction> BeginWriteAsync(ApplicationDbContext db)
     {
         IDbContextTransaction transaction = await db.Database.BeginTransactionAsync();
-
-        // A statement that changes nothing but takes the write lock immediately.
-        await db.Database.ExecuteSqlRawAsync("UPDATE PayrollSettings SET Id = Id WHERE 1 = 0");
-
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(727001)");
         return transaction;
     }
 }

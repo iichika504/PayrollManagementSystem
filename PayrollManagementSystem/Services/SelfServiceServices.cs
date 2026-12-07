@@ -104,8 +104,12 @@ public sealed class LeaveService : ILeaveService
     }
 
     // Creates this year's balances from the leave types' default days, once.
-    private static async Task EnsureBalancesAsync(ApplicationDbContext db, int employeeId, int year)
+    // Creates this year's balances from the leave types' default days, once.
+    // It uses its own connection, so a duplicate created at the same moment can never abort the caller's transaction.
+    private async Task EnsureBalancesAsync(int employeeId, int year)
     {
+        await using var db = await _factory.CreateDbContextAsync();
+
         List<LeaveType> types = await db.LeaveTypes.Where(t => t.IsActive).ToListAsync();
         List<int> have = await db.LeaveBalances
             .Where(b => b.EmployeeId == employeeId && b.Year == year)
@@ -139,12 +143,12 @@ public sealed class LeaveService : ILeaveService
         }
     }
 
-    private static async Task<List<LeaveBalanceRow>> BuildBalancesAsync(ApplicationDbContext db, int employeeId, int year)
+    private async Task<List<LeaveBalanceRow>> BuildBalancesAsync(ApplicationDbContext db, int employeeId, int year)
     {
-        await EnsureBalancesAsync(db, employeeId, year);
+        await EnsureBalancesAsync(employeeId, year);
 
-        DateTime from = new DateTime(year, 1, 1);
-        DateTime to = new DateTime(year + 1, 1, 1);
+        DateTime yearStart = new DateTime(year, 1, 1);
+        DateTime yearEnd = new DateTime(year + 1, 1, 1);
 
         List<LeaveBalance> balances = await db.LeaveBalances.AsNoTracking()
             .Include(b => b.LeaveType)
@@ -152,7 +156,7 @@ public sealed class LeaveService : ILeaveService
             .ToListAsync();
 
         List<LeaveRequest> requests = await db.LeaveRequests.AsNoTracking()
-            .Where(r => r.EmployeeId == employeeId && r.StartDate >= from && r.StartDate < to
+            .Where(r => r.EmployeeId == employeeId && r.StartDate >= yearStart && r.StartDate < yearEnd
                         && (r.Status == RequestStatus.Approved || r.Status == RequestStatus.Pending))
             .ToListAsync();
 

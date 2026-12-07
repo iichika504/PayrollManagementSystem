@@ -20,8 +20,13 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddMudServices();
 
+string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("The connection string \"DefaultConnection\" is missing. Check appsettings.json and the user secrets.");
+
 builder.Services.AddDbContextFactory<ApplicationDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options
+        .UseNpgsql(connectionString)
+        .UseSnakeCaseNamingConvention());
 
 // ===== Authentication =====
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -111,7 +116,7 @@ builder.Services.AddSecured<IPayItemService, PayItemService>(ServiceRules.PayIte
 builder.Services.AddSecured<IPayrollService, PayrollService>(ServiceRules.Payroll);
 builder.Services.AddSecured<IReportService, ReportService>(ServiceRules.Reports);
 
-
+builder.Services.AddSingleton<PgBackupTool>();
 builder.Services.AddScoped<AppearanceState>();
 
 builder.Services.AddSingleton<SystemState>();
@@ -127,45 +132,40 @@ var app = builder.Build();
 // Apply pending migrations, then seed access control and the Super Administrator.
 // Prepare the database safely: back it up before any upgrade, keep write-ahead logging on,
 // and run a quick health check. If the upgrade fails the app stops and the backup is kept.
+// Connect, take a safety backup before any upgrade, then apply pending migrations.
 using (var scope = app.Services.CreateScope())
 {
     var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ApplicationDbContext>>();
     var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
-    using var db = factory.CreateDbContext();
+    var tool = app.Services.GetRequiredService<PgBackupTool>();
+    await using var db = await factory.CreateDbContextAsync();
 
     try
     {
-        bool hasData = db.Database.GetAppliedMigrations().Any();
-        bool upgradePending = db.Database.GetPendingMigrations().Any();
+        if (!await db.Database.CanConnectAsync())
+            throw new InvalidOperationException("Cannot connect to PostgreSQL. Check that the server is running, that the database exists, and the connection string.");
+
+        bool hasData = (await db.Database.GetAppliedMigrationsAsync()).Any();
+        bool upgradePending = (await db.Database.GetPendingMigrationsAsync()).Any();
 
         if (hasData && upgradePending)
         {
-            string folder = BackupService.GetFolder(app.Environment);
-            Directory.CreateDirectory(folder);
+            string name = $"payroll-pre-{DateTime.Now:yyyyMMdd-HHmmss}.dump";
+            string? error = await tool.DumpAsync(name);
 
-            string path = Path.Combine(folder, $"payroll-pre-{DateTime.Now:yyyyMMdd-HHmmss}.db");
-            string escaped = path.Replace("'", "''").Replace("{", "{{").Replace("}", "}}");
-
-            db.Database.ExecuteSqlRaw($"VACUUM INTO '{escaped}'");
-            logger.LogWarning("The database was backed up to {Path} before the upgrade.", path);
+            if (error is null)
+                logger.LogWarning("The database was backed up to {Name} before the upgrade.", name);
+            else if (app.Configuration.GetValue<bool>("Backup:RequireBeforeUpgrade", true))
+                throw new InvalidOperationException("The upgrade was stopped because the safety backup failed: " + error);
+            else
+                logger.LogError("The safety backup failed ({Error}). Continuing without it.", error);
         }
 
-        db.Database.Migrate();
-
-        // Write-ahead logging: safer against crashes and lets people read while someone saves.
-        db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
-
-        string check = db.Database
-            .SqlQueryRaw<string>("SELECT quick_check AS Value FROM pragma_quick_check()")
-            .ToList()
-            .FirstOrDefault() ?? "";
-
-        if (check != "ok")
-            logger.LogError("The database health check reported a problem: {Result}. Run the check in Control center.", check);
+        await db.Database.MigrateAsync();
     }
     catch (Exception ex)
     {
-        logger.LogCritical(ex, "The database could not be prepared. A backup made before the upgrade is in the Backups folder.");
+        logger.LogCritical(ex, "The database could not be prepared.");
         throw;
     }
 }
@@ -283,7 +283,7 @@ app.MapGet("/branding/logo", async (HttpContext http, IPayrollSettingsService se
 
 // Backup downloads: Super Administrator only.
 app.MapGet("/admin/backups/{name}", async (
-    HttpContext http, string name, SessionValidator validator, IPermissionService permissions, IWebHostEnvironment env) =>
+    HttpContext http, string name, SessionValidator validator, IPermissionService permissions, PgBackupTool tool) =>
 {
     bool allowed = await validator.IsValidAsync(http.User)
         && Enum.TryParse(http.User.FindFirst(ClaimTypes.Role)?.Value, out AppRole role)
@@ -295,7 +295,7 @@ app.MapGet("/admin/backups/{name}", async (
     if (!BackupService.IsValidName(name))
         return Results.NotFound();
 
-    string path = Path.Combine(BackupService.GetFolder(env), name);
+    string path = Path.Combine(tool.Folder, name);
 
     return File.Exists(path)
         ? Results.File(path, "application/octet-stream", name)

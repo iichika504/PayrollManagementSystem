@@ -147,23 +147,19 @@ public interface IBackupService
 
 public sealed class BackupService : IBackupService
 {
-    private readonly IDbContextFactory<ApplicationDbContext> _factory;
     private readonly UserSession _session;
     private readonly IAuditService _audit;
-    private readonly IWebHostEnvironment _env;
+    private readonly PgBackupTool _tool;
 
-    public BackupService(IDbContextFactory<ApplicationDbContext> factory, UserSession session, IAuditService audit, IWebHostEnvironment env)
+    public BackupService(UserSession session, IAuditService audit, PgBackupTool tool)
     {
-        _factory = factory;
         _session = session;
         _audit = audit;
-        _env = env;
+        _tool = tool;
     }
 
-    public static string GetFolder(IWebHostEnvironment env) => Path.Combine(env.ContentRootPath, "Backups");
-
     public static bool IsValidName(string name) =>
-        System.Text.RegularExpressions.Regex.IsMatch(name ?? "", @"^payroll-(auto-|pre-)?\d{8}-\d{6}\.db$");
+        System.Text.RegularExpressions.Regex.IsMatch(name ?? "", @"^payroll-(auto-|pre-)?\d{8}-\d{6}\.dump$");
 
     public async Task<string?> CreateAsync()
     {
@@ -172,34 +168,22 @@ public sealed class BackupService : IBackupService
         if (!_session.Can(Permissions.SystemDatabase))
             return "You do not have permission to create backups.";
 
-        try
-        {
-            string folder = GetFolder(_env);
-            Directory.CreateDirectory(folder);
+        string name = $"payroll-{DateTime.Now:yyyyMMdd-HHmmss}.dump";
+        string? error = await _tool.DumpAsync(name);
 
-            string name = $"payroll-{DateTime.Now:yyyyMMdd-HHmmss}.db";
-            string path = Path.Combine(folder, name);
+        if (error is not null)
+            return error;
 
-            await using var db = await _factory.CreateDbContextAsync();
-            await db.Database.ExecuteSqlRawAsync($"VACUUM INTO '{path.Replace("'", "''")}'");
-
-            await _audit.LogAsync("backup.created", name);
-            return null;
-        }
-        catch (Exception ex)
-        {
-            return $"The backup could not be created: {ex.Message}";
-        }
+        await _audit.LogAsync("backup.created", name);
+        return null;
     }
 
     public List<BackupFile> List()
     {
-        string folder = GetFolder(_env);
-
-        if (!Directory.Exists(folder))
+        if (!Directory.Exists(_tool.Folder))
             return new List<BackupFile>();
 
-        return new DirectoryInfo(folder).GetFiles("payroll-*.db")
+        return new DirectoryInfo(_tool.Folder).GetFiles("payroll-*.dump")
             .Where(f => IsValidName(f.Name))
             .OrderByDescending(f => f.CreationTime)
             .Select(f => new BackupFile(f.Name, f.Length, f.CreationTime))
@@ -216,7 +200,7 @@ public sealed class BackupService : IBackupService
         if (!IsValidName(name))
             return "Invalid backup name.";
 
-        string path = Path.Combine(GetFolder(_env), name);
+        string path = Path.Combine(_tool.Folder, name);
 
         if (File.Exists(path))
             File.Delete(path);
